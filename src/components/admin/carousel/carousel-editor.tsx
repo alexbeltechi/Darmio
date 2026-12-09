@@ -58,7 +58,7 @@ function useSiteLook(): { theme: DsThemeConfig | null; name: string } {
       .then((json) => {
         const data = json.data ?? {};
         const theme = data.publishedTheme?.theme ? parseDsThemeConfig(data.publishedTheme.theme) : dsActiveTheme(parseDsThemeLibrary(data.themes)).theme;
-        setLook({ theme, name: typeof data.name === "string" ? data.name : "" });
+        setLook({ theme, name: typeof data.siteName === "string" ? data.siteName : "" });
       })
       .catch(() => setLook({ theme: parseDsThemeConfig({}), name: "" }));
   }, []);

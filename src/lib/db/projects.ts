@@ -9,10 +9,16 @@ import type { Document } from "mongodb";
 import { Collections, forgetProjects, getHubDb, getMongoClient, hubProjects, withoutId, type ProjectRow } from "@/lib/db/mongodb";
 import { SETTINGS_KEY } from "@/lib/db/settings";
 import { parseBrain, parseProjectName, PROJECTS_MAX, type ProjectSummary } from "@/lib/cms/projects";
+import { parsePlan } from "@/lib/cms/planner";
 import { slugify } from "@/lib/slug";
 import { SCHEMA_VERSION } from "@/lib/cms/schema-version";
 
-export const toSummary = ({ slug, name, brain }: ProjectRow): ProjectSummary => ({ slug, name, ...(brain ? { brain } : {}) });
+export const toSummary = ({ slug, name, brain, plan }: ProjectRow): ProjectSummary => ({
+  slug,
+  name,
+  ...(brain ? { brain } : {}),
+  ...(plan ? { plan } : {}),
+});
 
 /** Where a project's changes are dated: posts and pages, the library, documents, categories, settings. */
 const DATED = [Collections.ENTRIES, Collections.MEDIA, Collections.DOCS, Collections.CATEGORIES, Collections.SETTINGS];
@@ -118,8 +124,8 @@ export async function ensureFirstProject(): Promise<void> {
   await createProject({ name: (settings?.siteName as string) || "My site" });
 }
 
-/** Rename a project or change its brain. */
-export async function updateProject(slug: string, updates: { name?: unknown; brain?: unknown }): Promise<ProjectRow> {
+/** Rename a project, change its brain, or replace its plan. */
+export async function updateProject(slug: string, updates: { name?: unknown; brain?: unknown; plan?: unknown }): Promise<ProjectRow> {
   const set: Record<string, unknown> = {};
   if (updates.name !== undefined) set.name = parseProjectName(updates.name);
   const unset: Record<string, ""> = {};
@@ -128,6 +134,7 @@ export async function updateProject(slug: string, updates: { name?: unknown; bra
     if (brain) set.brain = brain;
     else unset.brain = "";
   }
+  if (updates.plan !== undefined) set.plan = { ...parsePlan(updates.plan), updatedAt: new Date().toISOString() };
   const hub = await getHubDb();
   if (Object.keys(set).length === 0 && Object.keys(unset).length === 0) {
     const row = (await hubProjects({ fresh: true })).find((p) => p.slug === slug);
@@ -159,7 +166,7 @@ export async function deletableProject(slug: string): Promise<ProjectRow> {
 }
 
 /** What the hub keeps when the project living in it is deleted: the install's own records. */
-const HUB_ONLY = new Set<string>([Collections.USERS, Collections.PROJECTS, "login_attempts", "password_resets"]);
+const HUB_ONLY = new Set<string>([Collections.USERS, Collections.PROJECTS, Collections.PLANNER, "login_attempts", "password_resets"]);
 
 /** Every library item in a project, for removing their files before the project goes. */
 export async function projectMediaItems(row: ProjectRow): Promise<Document[]> {

@@ -1,31 +1,45 @@
 "use client";
 
 import { useState } from "react";
-import { DsButton, DsDialog, DsDialogActions, DsDialogCancel, DsField, DsInput, DsNumberInput, cn } from "@beltechi/parabola";
+import { Check, Minus, Pencil, Plus } from "lucide-react";
+import {
+  cn,
+  DsButton,
+  DsDatePicker,
+  DsDialog,
+  DsDialogActions,
+  DsDialogCancel,
+  DsDropdown,
+  DsDropdownContent,
+  DsDropdownItem,
+  DsDropdownLabel,
+  DsDropdownSeparator,
+  DsDropdownTrigger,
+  DsField,
+  DsInput,
+  DsNumberInput,
+} from "@beltechi/parabola";
 import { PLAN_MILESTONE_MAX, planProgress, type ProjectPlan } from "@/lib/cms/planner";
 
 const COUNT_MAX = 1_000_000_000;
 
-/**
- * How far a milestone is, as a small ring that fills like a pie (as Linear
- * shows a project's progress): dashed with no target to count against,
- * full when it's reached. In the text colour.
- */
-export function MilestoneRing({ plan, className }: { plan: ProjectPlan | undefined; className?: string }) {
+/** `YYYY-MM-DD` as a day in this time zone, and back. */
+const toDate = (day: string) => {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+const toDay = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+const shortDay = (day: string) => toDate(day).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
+/** How far a milestone is: a short line that fills left to right. Faint with nothing to count against. */
+export function MilestoneLine({ plan, className }: { plan: ProjectPlan | undefined; className?: string }) {
   const progress = planProgress(plan);
   const share = progress ? progress.value / progress.max : 0;
-  const angle = share * 2 * Math.PI;
-  const x = 7 + 4 * Math.sin(angle);
-  const y = 7 - 4 * Math.cos(angle);
   return (
-    <svg viewBox="0 0 14 14" aria-hidden className={cn("size-3.5 shrink-0", className)}>
-      <circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray={progress ? undefined : "2 2"} />
-      {share >= 1 ? (
-        <circle cx="7" cy="7" r="4" fill="currentColor" />
-      ) : share > 0 ? (
-        <path d={`M7 7 L7 3 A4 4 0 ${share > 0.5 ? 1 : 0} 1 ${x} ${y} Z`} fill="currentColor" />
-      ) : null}
-    </svg>
+    <span aria-hidden className={cn("relative h-1 w-5 shrink-0 overflow-hidden rounded-ds-pill bg-ds-fg/15", className)}>
+      <span className="absolute inset-y-0 left-0 bg-ds-fg" style={{ width: `${share * 100}%` }} />
+    </span>
   );
 }
 
@@ -34,43 +48,97 @@ export function milestoneText(plan: ProjectPlan | undefined): string {
   return [plan?.milestone, plan?.target ? `${plan.current ?? 0}/${plan.target}` : null].filter(Boolean).join(" · ");
 }
 
-/** A milestone as a chip that opens it: the ring, the sentence and the count. With none, an invitation to add one. */
-export function MilestoneChip({ plan, onClick, className }: { plan: ProjectPlan | undefined; onClick: () => void; className?: string }) {
+/**
+ * A milestone as a chip, as Linear's are: a line that fills, the sentence,
+ * the count and the date. Pressing it opens a tray to move the number on
+ * (the tray stays open, so several steps are several clicks), mark it
+ * reached, or edit it. With none, the chip adds one.
+ */
+export function MilestoneChip({
+  plan,
+  onPlan,
+  className,
+}: {
+  plan: ProjectPlan | undefined;
+  onPlan: (plan: ProjectPlan) => Promise<void>;
+  className?: string;
+}) {
+  const [editing, setEditing] = useState(false);
   const text = milestoneText(plan);
-  return (
+  const target = plan?.target ?? 0;
+  const current = plan?.current ?? 0;
+  const step = (by: number) => onPlan({ ...plan, current: Math.min(target, Math.max(0, current + by)) });
+
+  const chip = (
     <button
       type="button"
       onClick={(e) => {
         e.stopPropagation();
-        onClick();
+        if (!plan?.milestone) setEditing(true);
       }}
       className={cn(
-        // A long milestone wraps rather than being cut: on a card it's the one line that says where things stand.
-        "relative z-10 inline-flex min-h-7 max-w-full min-w-0 items-start gap-ds-8 self-start rounded-ds-control px-ds-8 py-1 text-left text-small ds-focus transition-colors hover:bg-ds-surface",
+        "relative z-10 inline-flex min-h-7 max-w-full min-w-0 items-center gap-ds-8 self-start rounded-ds-control border border-ds-border px-ds-8 py-1 text-left text-small ds-focus transition-colors hover:bg-ds-bg data-[state=open]:bg-ds-bg",
         text ? "text-ds-fg" : "text-ds-fg-subtle",
         className
       )}
     >
-      {/* On the first line, when the sentence wraps. */}
-      <MilestoneRing plan={plan} className="mt-0.5" />
+      <MilestoneLine plan={plan} />
       <span className="min-w-0">{text || "Add a milestone"}</span>
+      {plan?.date && <span className="shrink-0 text-ds-fg-subtle">{shortDay(plan.date)}</span>}
     </button>
+  );
+
+  return (
+    <>
+      {plan?.milestone ? (
+        <DsDropdown>
+          <DsDropdownTrigger asChild>{chip}</DsDropdownTrigger>
+          <DsDropdownContent align="start" onClick={(e) => e.stopPropagation()}>
+            <DsDropdownLabel>{text}</DsDropdownLabel>
+            {target > 0 && (
+              <>
+                {/* Moving the number keeps the tray open: three steps are three clicks. */}
+                <DsDropdownItem iconLeft={Plus} disabled={current >= target} onSelect={(e) => (e.preventDefault(), step(1))}>
+                  Add one
+                </DsDropdownItem>
+                <DsDropdownItem iconLeft={Minus} disabled={current <= 0} onSelect={(e) => (e.preventDefault(), step(-1))}>
+                  Take one away
+                </DsDropdownItem>
+                <DsDropdownItem iconLeft={Check} disabled={current >= target} onSelect={() => onPlan({ ...plan, current: target })}>
+                  Mark reached
+                </DsDropdownItem>
+                <DsDropdownSeparator />
+              </>
+            )}
+            <DsDropdownItem iconLeft={Pencil} onSelect={() => setEditing(true)}>
+              Edit milestone
+            </DsDropdownItem>
+          </DsDropdownContent>
+        </DsDropdown>
+      ) : (
+        chip
+      )}
+      {editing && <MilestoneDialog plan={plan} onClose={() => setEditing(false)} onSave={onPlan} />}
+    </>
   );
 }
 
-/** The milestone's sentence, where it stands and its target, typed by hand. Saving sends the whole plan back. */
-export function MilestoneDialog({
+/** The milestone's sentence, where it stands, its target and its date, typed by hand. Saving sends the whole plan back. */
+function MilestoneDialog({
   plan,
-  open,
-  onOpenChange,
+  onClose,
   onSave,
 }: {
   plan: ProjectPlan | undefined;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  onClose: () => void;
   onSave: (plan: ProjectPlan) => Promise<void>;
 }) {
-  const [draft, setDraft] = useState({ text: plan?.milestone ?? "", current: plan?.current ?? 0, target: plan?.target ?? 0 });
+  const [draft, setDraft] = useState({
+    text: plan?.milestone ?? "",
+    current: plan?.current ?? 0,
+    target: plan?.target ?? 0,
+    date: plan?.date ?? "",
+  });
   const [saving, setSaving] = useState(false);
 
   async function save() {
@@ -81,15 +149,17 @@ export function MilestoneDialog({
       milestone: draft.text.trim() || undefined,
       current: draft.target ? draft.current : undefined,
       target: draft.target || undefined,
+      date: draft.date || undefined,
     });
     setSaving(false);
-    onOpenChange(false);
+    onClose();
   }
 
   return (
-    <DsDialog open={open} onOpenChange={(next) => !saving && onOpenChange(next)} title="Milestone">
+    <DsDialog open onOpenChange={(open) => !open && !saving && onClose()} title="Milestone">
       <form
         className="flex flex-col gap-5"
+        onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
           save();
@@ -109,6 +179,13 @@ export function MilestoneDialog({
         </DsField>
         <DsField label="Target">
           <DsNumberInput value={draft.target} onValueChange={(target) => setDraft({ ...draft, target })} max={COUNT_MAX} />
+        </DsField>
+        <DsField label="By">
+          <DsDatePicker
+            placeholder="Add a date"
+            value={draft.date ? toDate(draft.date) : null}
+            onValueChange={(date) => setDraft({ ...draft, date: date ? toDay(date) : "" })}
+          />
         </DsField>
         <DsDialogActions>
           <DsButton type="submit" variant="primary" loading={saving}>

@@ -25,6 +25,7 @@ import {
 } from "@beltechi/parabola";
 import { slugify } from "@/lib/slug";
 import type { CarouselSlideView } from "./carousel-slide";
+import { emphasisWords, lineText, wordText, type EmphasisWord } from "./emphasis";
 
 type Look = { bg: string; fg: string; muted: string; heading: string; body: string; headingWeight: string; bodyWeight: string };
 
@@ -56,18 +57,12 @@ async function loadPicture(url: string): Promise<ImageBitmap> {
   return createImageBitmap(await res.blob());
 }
 
-/** A word, and whether it's said louder (written between *stars*). */
-type Word = { text: string; loud: boolean };
-type Line = Word[];
+type Line = EmphasisWord[];
 
-const lineText = (line: Line) => line.map((w) => w.text).join(" ");
-
-function wrapLines(ctx: CanvasRenderingContext2D, text: string, max: number): Line[] {
+function wrapLines(ctx: CanvasRenderingContext2D, text: string, two: boolean, max: number): Line[] {
   const out: Line[] = [];
   for (const para of text.split("\n")) {
-    const words: Word[] = para
-      .split(/\*([^*]+)\*/)
-      .flatMap((part, i) => part.split(/\s+/).filter(Boolean).map((w) => ({ text: w, loud: i % 2 === 1 })));
+    const words = emphasisWords(para, two);
     let line: Line = [];
     for (const word of words) {
       const next = [...line, word];
@@ -111,7 +106,6 @@ async function drawSlide(s: DsSocial, look: Look, mode: "light" | "dark", slide:
     const heading = t.heading && s.fonts === "two";
     return `${heading ? look.headingWeight : look.bodyWeight} ${t.size}px ${heading ? look.heading : look.body}`;
   };
-  const words = (text: string) => (s.tone === "two" ? text : text.replace(/\*/g, "")).trim();
   const onPicture = (statement: boolean): Block["mode"] =>
     s.text === "boxed" || (s.text === "mixed" && !statement) ? "box" : s.text === "wrapped" ? "bands" : s.text === "shadow" ? "shadow" : "plain";
 
@@ -119,7 +113,7 @@ async function drawSlide(s: DsSocial, look: Look, mode: "light" | "dark", slide:
   const add = (text: string, type: keyof typeof DS_SOCIAL_TYPE, mode: Block["mode"]) => {
     const t = DS_SOCIAL_TYPE[type];
     ctx.font = fontFor(type);
-    const lines = wrapLines(ctx, words(text), maxText);
+    const lines = wrapLines(ctx, text.trim(), s.tone === "two", maxText);
     if (lines.length) blocks.push({ lines, size: t.size, leading: t.leading, font: fontFor(type), mode });
   };
   if (picture) {
@@ -182,14 +176,19 @@ async function drawSlide(s: DsSocial, look: Look, mode: "light" | "dark", slide:
       const space = ctx.measureText(" ").width;
       let wx = x;
       for (const word of line) {
-        ctx.fillStyle = plainColour;
-        if (word.loud) {
-          ctx.fillStyle = look.muted;
-          // On a picture, kept light enough to read, as the editor draws it (ignored where the browser can't).
-          if (straight) ctx.fillStyle = `oklch(from ${look.muted} max(l, 0.82) c h)`;
+        // Each word's runs sit flush against each other; only words get a space between them.
+        let rx = wx;
+        for (const run of word) {
+          ctx.fillStyle = plainColour;
+          if (run.loud) {
+            ctx.fillStyle = look.muted;
+            // On a picture, kept light enough to read, as the editor draws it (ignored where the browser can't).
+            if (straight) ctx.fillStyle = `oklch(from ${look.muted} max(l, 0.82) c h)`;
+          }
+          ctx.fillText(run.text, rx, ly + lineH / 2);
+          rx += ctx.measureText(run.text).width;
         }
-        ctx.fillText(word.text, wx, ly + lineH / 2);
-        wx += ctx.measureText(word.text).width + space;
+        wx += ctx.measureText(wordText(word)).width + space;
       }
       ctx.restore();
     });

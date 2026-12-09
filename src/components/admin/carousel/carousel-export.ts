@@ -8,7 +8,9 @@
  *
  * Drawn on a canvas rather than copied from the page, so the files don't
  * depend on the screen's size. The theme's colours and fonts are read from
- * the theme scope the editor puts on the page.
+ * the theme scope the editor puts on the page, in the mode asked for (light
+ * or dark), not the admin's own. On a phone the files go to the share sheet,
+ * so they land in Photos; elsewhere they download.
  */
 
 import {
@@ -24,11 +26,12 @@ import {
 import { slugify } from "@/lib/slug";
 import type { CarouselSlideView } from "./carousel-slide";
 
-type Look = { bg: string; fg: string; heading: string; body: string; headingWeight: string; bodyWeight: string };
+type Look = { bg: string; fg: string; muted: string; heading: string; body: string; headingWeight: string; bodyWeight: string };
 
-function readLook(): Look {
+function readLook(mode: "light" | "dark"): Look {
   const probe = document.createElement("div");
   probe.className = DS_THEME_SCOPE;
+  probe.dataset.dsMode = mode;
   probe.style.display = "none";
   document.body.appendChild(probe);
   const css = getComputedStyle(probe);
@@ -36,6 +39,7 @@ function readLook(): Look {
   const look = {
     bg: v("--ds-bg", "white"),
     fg: v("--ds-fg", "black"),
+    muted: v("--ds-fg-muted", "gray"),
     heading: v("--ds-family-heading", "serif"),
     body: v("--ds-family-body", "sans-serif"),
     headingWeight: v("--ds-weight-h1", "400"),
@@ -52,25 +56,34 @@ async function loadPicture(url: string): Promise<ImageBitmap> {
   return createImageBitmap(await res.blob());
 }
 
-function wrapLines(ctx: CanvasRenderingContext2D, text: string, max: number): string[] {
-  const out: string[] = [];
+/** A word, and whether it's said louder (written between *stars*). */
+type Word = { text: string; loud: boolean };
+type Line = Word[];
+
+const lineText = (line: Line) => line.map((w) => w.text).join(" ");
+
+function wrapLines(ctx: CanvasRenderingContext2D, text: string, max: number): Line[] {
+  const out: Line[] = [];
   for (const para of text.split("\n")) {
-    let line = "";
-    for (const word of para.split(/\s+/).filter(Boolean)) {
-      const next = line ? `${line} ${word}` : word;
-      if (line && ctx.measureText(next).width > max) {
+    const words: Word[] = para
+      .split(/\*([^*]+)\*/)
+      .flatMap((part, i) => part.split(/\s+/).filter(Boolean).map((w) => ({ text: w, loud: i % 2 === 1 })));
+    let line: Line = [];
+    for (const word of words) {
+      const next = [...line, word];
+      if (line.length && ctx.measureText(lineText(next)).width > max) {
         out.push(line);
-        line = word;
+        line = [word];
       } else line = next;
     }
-    if (line) out.push(line);
+    if (line.length) out.push(line);
   }
   return out;
 }
 
-type Block = { lines: string[]; size: number; leading: number; font: string; mode: "box" | "bands" | "plain" | "shadow" };
+type Block = { lines: Line[]; size: number; leading: number; font: string; mode: "box" | "bands" | "plain" | "shadow" };
 
-async function drawSlide(s: DsSocial, look: Look, slide: CarouselSlideView, index: number, count: number, name: string): Promise<Blob> {
+async function drawSlide(s: DsSocial, look: Look, mode: "light" | "dark", slide: CarouselSlideView, index: number, count: number, name: string): Promise<Blob> {
   const W = DS_SOCIAL_WIDTH;
   const H = DS_SOCIAL_FRAMES[s.frame];
   const canvas = document.createElement("canvas");
@@ -98,7 +111,7 @@ async function drawSlide(s: DsSocial, look: Look, slide: CarouselSlideView, inde
     const heading = t.heading && s.fonts === "two";
     return `${heading ? look.headingWeight : look.bodyWeight} ${t.size}px ${heading ? look.heading : look.body}`;
   };
-  const words = (text: string) => text.replace(/\*/g, "").trim();
+  const words = (text: string) => (s.tone === "two" ? text : text.replace(/\*/g, "")).trim();
   const onPicture = (statement: boolean): Block["mode"] =>
     s.text === "boxed" || (s.text === "mixed" && !statement) ? "box" : s.text === "wrapped" ? "bands" : s.text === "shadow" ? "shadow" : "plain";
 
@@ -128,14 +141,15 @@ async function drawSlide(s: DsSocial, look: Look, slide: CarouselSlideView, inde
   let y = picture ? bottom - total : s.align === "centre" ? top + (bottom - top - total) / 2 : top;
 
   const xFor = (width: number) => (s.align === "left" ? edge : s.align === "right" ? W - edge - width : (W - width) / 2);
-  const textOnPicture = look.bg;
+  // Text straight on a picture takes the light one of the pair: the page colour in light, the text colour in dark.
+  const textOnPicture = mode === "dark" ? look.fg : look.bg;
   const radius = s.corners === "rounded" ? gap : 0;
 
   for (const b of blocks) {
     ctx.font = b.font;
     ctx.textBaseline = "middle";
     const lineH = b.size * b.leading;
-    const widths = b.lines.map((l) => ctx.measureText(l).width);
+    const widths = b.lines.map((l) => ctx.measureText(lineText(l)).width);
     const p = pad(b);
     if (b.mode === "box") {
       const w = Math.max(...widths) + p * 2;
@@ -163,8 +177,20 @@ async function drawSlide(s: DsSocial, look: Look, slide: CarouselSlideView, inde
         ctx.shadowOffsetY = 4.5;
         ctx.shadowBlur = 4.5;
       }
-      ctx.fillStyle = picture && (b.mode === "plain" || b.mode === "shadow") ? textOnPicture : look.fg;
-      ctx.fillText(line, x, ly + lineH / 2);
+      const straight = picture && (b.mode === "plain" || b.mode === "shadow");
+      const plainColour = straight ? textOnPicture : look.fg;
+      const space = ctx.measureText(" ").width;
+      let wx = x;
+      for (const word of line) {
+        ctx.fillStyle = plainColour;
+        if (word.loud) {
+          ctx.fillStyle = look.muted;
+          // On a picture, kept light enough to read, as the editor draws it (ignored where the browser can't).
+          if (straight) ctx.fillStyle = `oklch(from ${look.muted} max(l, 0.82) c h)`;
+        }
+        ctx.fillText(word.text, wx, ly + lineH / 2);
+        wx += ctx.measureText(word.text).width + space;
+      }
       ctx.restore();
     });
     y += heightOf(b) + gap;
@@ -192,22 +218,38 @@ function download(blob: Blob, filename: string) {
 
 export async function exportCarouselPngs({
   theme,
+  mode,
   name,
   title,
   caption,
   slides,
 }: {
   theme: DsThemeConfig;
+  mode: "light" | "dark";
   name: string;
   title: string;
   caption: string;
   slides: CarouselSlideView[];
 }) {
-  const look = readLook();
+  const look = readLook(mode);
   const base = slugify(title) || "carousel";
+  const files: File[] = [];
   for (const [i, slide] of slides.entries()) {
-    const blob = await drawSlide(theme.social, look, slide, i, slides.length, name);
-    download(blob, `${base}-${String(i + 1).padStart(2, "0")}.png`);
+    const blob = await drawSlide(theme.social, look, mode, slide, i, slides.length, name);
+    files.push(new File([blob], `${base}-${String(i + 1).padStart(2, "0")}.png`, { type: "image/png" }));
   }
+
+  // A phone: the share sheet (save to Photos, or straight to an app), with the caption as its text.
+  const phone = window.matchMedia?.("(pointer: coarse)").matches;
+  if (phone && navigator.canShare?.({ files })) {
+    try {
+      await navigator.share({ files, text: caption.trim() || undefined, title: title || undefined });
+      return;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      // Anything else: fall back to downloading.
+    }
+  }
+  for (const file of files) download(file, file.name);
   if (caption.trim()) download(new Blob([caption], { type: "text/plain" }), `${base}-caption.txt`);
 }

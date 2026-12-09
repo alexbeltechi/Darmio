@@ -1,6 +1,10 @@
 "use client";
 
 /**
+ * To be replaced by Parabola's own slide part (`DsSocialSlide`, being made in
+ * Parabola's repo): when Darmio takes that Parabola, this file goes and the
+ * editor and the export draw with it instead.
+ *
  * A carousel slide drawn by the theme's Social rules (Parabola's social.ts):
  * the frame's shape, the edge line, how text sits on a picture, the fonts,
  * the alignment and the signature. Nothing here is set per slide.

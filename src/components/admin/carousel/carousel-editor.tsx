@@ -10,7 +10,7 @@
  */
 
 import * as React from "react";
-import { ArrowLeft, ArrowRight, Download, ImagePlus, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, ImagePlus, Moon, Plus, Sun, Trash2, X } from "lucide-react";
 import {
   DS_FIELDS_CLASS,
   DS_FONTS,
@@ -19,6 +19,10 @@ import {
   DsField,
   DsInput,
   DsPill,
+  DsDropdown,
+  DsDropdownContent,
+  DsDropdownItem,
+  DsDropdownTrigger,
   DsSelect,
   DsTextarea,
   DsThemeStyle,
@@ -32,6 +36,7 @@ import {
   type DsThemeConfig,
 } from "@beltechi/parabola";
 import { MediaPicker } from "@/components/admin/media-picker";
+import { UnsavedChangesModal } from "@/components/admin/unsaved-changes-modal";
 import { announceSaved } from "@/components/admin/publish/events";
 import { largestImageUrl } from "@/lib/cms/media-url";
 import {
@@ -75,6 +80,8 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
   const [picking, setPicking] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [exporting, setExporting] = React.useState(false);
+  /** Leaving with unsaved edits: where to (a link's address), or "" for Close. Null while not asked. */
+  const [leaving, setLeaving] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     let live = true;
@@ -103,9 +110,37 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
 
   const dirty = draft !== null && JSON.stringify(draft) !== saved;
 
+  // Unsaved edits: the browser asks before a reload, and a link in the admin asks first, as in the article editor.
+  React.useEffect(() => {
+    if (!dirty) return;
+    const beforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    const click = (e: MouseEvent) => {
+      const link = (e.target as HTMLElement).closest("a");
+      if (link?.href && link.href.startsWith(window.location.origin) && !link.download) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setLeaving(link.href);
+      }
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    document.addEventListener("click", click, true);
+    return () => {
+      window.removeEventListener("beforeunload", beforeUnload);
+      document.removeEventListener("click", click, true);
+    };
+  }, [dirty]);
+
+  const leave = (to: string) => {
+    if (to) window.location.href = to;
+    else onClose?.();
+  };
+
   const save = React.useCallback(
-    async (next: Draft = draft as Draft) => {
-      if (!entry || !next) return;
+    async (next: Draft = draft as Draft): Promise<boolean> => {
+      if (!entry || !next) return false;
       setSaving(true);
       try {
         const res = await fetch(`/api/admin/collections/posts/entries/${entry.slug}`, {
@@ -120,8 +155,10 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
         setSaved(JSON.stringify(next));
         announceSaved();
         onSaved?.(json.data);
+        return true;
       } catch (error) {
         dsToast.error("Couldn't save the carousel", { description: error instanceof Error ? error.message : undefined });
+        return false;
       } finally {
         setSaving(false);
       }
@@ -164,10 +201,10 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
   };
   const setReview = (review: CarouselReview) => save({ ...draft, review });
 
-  const exportPngs = async () => {
+  const exportPngs = async (mode: "light" | "dark") => {
     setExporting(true);
     try {
-      await exportCarouselPngs({ theme, name, title: draft.title, caption: draft.caption ?? "", slides: slides.map(view) });
+      await exportCarouselPngs({ theme, mode, name, title: draft.title, caption: draft.caption ?? "", slides: slides.map(view) });
     } catch (error) {
       dsToast.error("Couldn't export the slides", { description: error instanceof Error ? error.message : undefined });
     } finally {
@@ -181,7 +218,7 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
 
       <DsTopBar surface="blur" className="flex-row items-center justify-between gap-2 px-5 pt-5 pb-5">
         <div className="flex min-w-0 items-center gap-3">
-          <DsButton iconLeft={X} aria-label="Close" onClick={onClose} />
+          <DsButton iconLeft={X} aria-label="Close" onClick={() => (dirty ? setLeaving("") : onClose?.())} />
           <div className="flex min-w-0 items-center gap-2">
             <h1 className="hidden truncate text-h3 text-ds-fg md:block">Carousel</h1>
             <DsPill variant={draft.review === "approved" ? "highlight" : draft.review === "ready" ? "light" : "dark"}>
@@ -191,11 +228,23 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
         </div>
         <div className="flex items-center gap-2">
           {draft.review === "approved" && (
-            <DsTooltip content="Download the slides as PNG, with the caption">
-              <DsButton iconLeft={Download} loading={exporting} onClick={exportPngs}>
-                PNG
-              </DsButton>
-            </DsTooltip>
+            <DsDropdown>
+              <DsTooltip content="The slides as PNG, with the caption">
+                <DsDropdownTrigger asChild>
+                  <DsButton iconLeft={Download} loading={exporting}>
+                    PNG
+                  </DsButton>
+                </DsDropdownTrigger>
+              </DsTooltip>
+              <DsDropdownContent>
+                <DsDropdownItem iconLeft={Sun} onSelect={() => exportPngs("light")}>
+                  Light theme
+                </DsDropdownItem>
+                <DsDropdownItem iconLeft={Moon} onSelect={() => exportPngs("dark")}>
+                  Dark theme
+                </DsDropdownItem>
+              </DsDropdownContent>
+            </DsDropdown>
           )}
           <DsButton onClick={() => save()} disabled={saving || !dirty}>
             {saving ? "Saving…" : dirty ? "Save" : "Saved"}
@@ -282,16 +331,37 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
             <DsTextarea value={draft.caption ?? ""} onChange={(e) => setDraft({ ...draft, caption: e.target.value })} placeholder="Caption" />
           </DsField>
           <DsField label="Status">
-            <DsSelect options={REVIEW_OPTIONS} value={draft.review} onValueChange={(v) => setDraft({ ...draft, review: v as CarouselReview })} />
+            {/* Saves at once, like the button in the top bar, with any other edits. */}
+            <DsSelect options={REVIEW_OPTIONS} value={draft.review} onValueChange={(v) => setReview(v as CarouselReview)} />
           </DsField>
         </div>
       </div>
+
+      <UnsavedChangesModal
+        isOpen={leaving !== null}
+        onDiscard={() => {
+          const to = leaving ?? "";
+          setSaved(JSON.stringify(draft));
+          setLeaving(null);
+          setTimeout(() => leave(to), 0);
+        }}
+        onSave={async () => {
+          const to = leaving ?? "";
+          if (await save()) {
+            setLeaving(null);
+            setTimeout(() => leave(to), 0);
+          }
+        }}
+        onCancel={() => setLeaving(null)}
+        isSaving={saving}
+      />
 
       <MediaPicker
         isOpen={picking}
         onClose={() => setPicking(false)}
         kinds={["image"]}
-        selected={current.mediaId ? [current.mediaId] : []}
+        multiple={false}
+        confirmLabel={current.mediaId ? "Use this picture" : undefined}
         onSelect={(items) => {
           const item = items[0];
           if (item) {

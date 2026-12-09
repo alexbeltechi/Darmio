@@ -47,7 +47,7 @@ import type { Entry, MediaItem, PostKind } from "@/lib/cms/types";
 import { cn } from "@/lib/utils";
 import { thumbnailUrl } from "@/lib/cms/media-url";
 import { fetchAll } from "@/lib/api/fetch-all";
-import { CAROUSEL_REVIEW_LABELS, isCarousel, newCarouselData, readCarousel } from "@/lib/cms/carousel";
+import { CAROUSEL_NOT_PUBLISHABLE, CAROUSEL_REVIEW_LABELS, isCarousel, newCarouselData, readCarousel } from "@/lib/cms/carousel";
 
 const ITEMS_PER_PAGE = 40;
 const LIST_HREF = "/admin/posts";
@@ -149,8 +149,12 @@ function PostPills({ entry }: { entry: Entry }) {
   return (
     <>
       {entry.source?.origin === "agent" && <DsPill variant="highlight">{agentName(entry.source.agent)}</DsPill>}
-      {isCarousel(entry.data) && <DsPill variant="light">{`Carousel · ${CAROUSEL_REVIEW_LABELS[readCarousel(entry.data).review]}`}</DsPill>}
-      {entry.status === "draft" && <DsPill variant="dark">Draft</DsPill>}
+      {/* A carousel isn't published, so it shows where it is on its way to a yes instead. */}
+      {isCarousel(entry.data) ? (
+        <DsPill variant={readCarousel(entry.data).review === "draft" ? "dark" : "light"}>{CAROUSEL_REVIEW_LABELS[readCarousel(entry.data).review]}</DsPill>
+      ) : (
+        entry.status === "draft" && <DsPill variant="dark">Draft</DsPill>
+      )}
       {entry.status === "published" && entry.pendingData && <DsPill variant="light">Changes</DsPill>}
       {entry.status === "archived" && <DsPill variant="light">Archived</DsPill>}
     </>
@@ -465,8 +469,15 @@ export function PostsWorkspace({ children }: { children: React.ReactNode }) {
 
     setActionLoading("bulk");
     try {
+      let count = selected.length;
       if (action === "publish") {
-        await publishSlugs(selected.map((e) => e.slug));
+        const carousels = selected.filter((e) => isCarousel({ ...e.data, ...e.pendingData }));
+        if (carousels.length > 0) {
+          dsToast(`${carousels.length === 1 ? "A carousel was" : `${carousels.length} carousels were`} left out`, { description: CAROUSEL_NOT_PUBLISHABLE });
+        }
+        const articles = selected.filter((e) => !carousels.includes(e));
+        if (articles.length > 0) await publishSlugs(articles.map((e) => e.slug));
+        count = articles.length;
       } else if (action === "unpublish") {
         await Promise.all(selected.map((entry) => patchStatus(entry, "draft")));
         await fetchEntries();
@@ -478,7 +489,7 @@ export function PostsWorkspace({ children }: { children: React.ReactNode }) {
       }
       setSelectedIds(new Set());
       const done = { publish: "Published", unpublish: "Unpublished", duplicate: "Duplicated" }[action];
-      dsToast.success(`${done} ${selected.length} posts`);
+      if (count > 0) dsToast.success(`${done} ${count} posts`);
     } catch (error) {
       console.error(`Failed to ${action}:`, error);
       dsToast.error(`Couldn't ${action} some posts`, { description: error instanceof Error ? error.message : undefined });
@@ -696,7 +707,7 @@ export function PostsWorkspace({ children }: { children: React.ReactNode }) {
                         />
                       }
                       thumbnail={thumb.url}
-                      thumbnailIcon={thumb.isVideo ? Film : FileText}
+                      thumbnailIcon={isCarousel(entry.data) ? GalleryHorizontal : thumb.isVideo ? Film : FileText}
                       title={title}
                       pill={<PostPills entry={entry} />}
                       meta={formatPostDate(entry)}
@@ -716,12 +727,15 @@ export function PostsWorkspace({ children }: { children: React.ReactNode }) {
                             <DsDropdownItem iconLeft={Copy} onSelect={() => handleDuplicate(entry)}>
                               Duplicate
                             </DsDropdownItem>
-                            <DsDropdownItem
-                              iconLeft={entry.status === "published" ? EyeOff : Eye}
-                              onSelect={() => handleToggleStatus(entry)}
-                            >
-                              {entry.status === "published" ? "Unpublish" : "Publish"}
-                            </DsDropdownItem>
+                            {/* A carousel isn't published yet (no slide viewer on the site). */}
+                            {(entry.status === "published" || !isCarousel(entry.data)) && (
+                              <DsDropdownItem
+                                iconLeft={entry.status === "published" ? EyeOff : Eye}
+                                onSelect={() => handleToggleStatus(entry)}
+                              >
+                                {entry.status === "published" ? "Unpublish" : "Publish"}
+                              </DsDropdownItem>
+                            )}
                             <DsDropdownSeparator />
                             <DsDropdownItem tone="danger" iconLeft={Trash2} onSelect={() => handleDelete(entry)}>
                               Delete

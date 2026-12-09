@@ -91,7 +91,7 @@ with `update`, never in the copy first.
 | Field widths and form layout | Parabola's standard field width (`--ds-field-width`): leave fields their default size and lay a form out with `DS_FIELDS_CLASS` (one field under the other, never side by side). `w-full` only for a field that fills its row, `ds-fields-fill` on a container one field wide. No per-screen `max-w-[…]` on fields | |
 | Space between pictures (galleries, post grids, feeds) | The gutter (`DS_GUTTER_PX`, 20px across and down): no gallery or grid sets its own gap | |
 | Showing an uploaded image | `MediaImage` (renditions as a srcset); a plain URL from `@/lib/cms/media-url` only for legacy uploads and admin thumbnails | |
-| Who may call `/api/admin/*` | `src/middleware.ts` (session or agent token). Routes don't check auth themselves | lint: no `getServerSession` |
+| Who may call `/api/admin/*` | `src/proxy.ts` (session or agent token). Routes don't check auth themselves | lint: no `getServerSession` |
 | Who made a change | `getActor(request)` and `logActivity(...)` | |
 | Loading a whole admin list (posts, pages, media) | `fetchAll` from `@/lib/api/fetch-all`: pages through `{ data, total }`; a bare `fetch` stops at the API's default 50 | |
 | API responses | `{ data }` on success, `{ error }` with a 4xx/5xx status on failure, `{ success: true }` from DELETE | |
@@ -127,6 +127,3 @@ and that list only shrinks.
 - `src/app/admin/media/page.tsx` (~1,600 lines) and
   `src/components/admin/post-editor-form.tsx` (~1,300) need splitting.
 - Tests cover only `schema-version.ts` so far.
-- `src/middleware.ts` uses the file name Next 16 deprecates; it becomes
-  `src/proxy.ts` (exporting `proxy`). It's the auth gate, so move it on its own
-  and check sign-in and agent-token access after.

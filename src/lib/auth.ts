@@ -1,6 +1,6 @@
 /**
  * NextAuth with a username/password provider; users live in MongoDB
- * (lib/cms/users). Route protection is in src/middleware.ts, not here.
+ * (lib/cms/users). Route protection is in src/proxy.ts, not here.
  */
 
 import type { NextAuthOptions, Session } from "next-auth";

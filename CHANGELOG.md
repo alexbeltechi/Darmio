@@ -16,7 +16,7 @@ simple admin. Open source under MIT: you run it yourself, in your own Vercel
 and MongoDB Atlas accounts.
 
 This is a pre-release. It works, and it will change. Where you get stuck,
-open an issue on GitHub.
+open an issue on GitHub: https://github.com/alexbeltechi/darmio/issues.
 
 ### Set it up
 

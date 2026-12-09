@@ -1,5 +1,5 @@
 /**
- * Next.js Middleware
+ * Next.js Proxy (formerly Middleware)
  *
  * Protects admin routes with NextAuth session check.
  * Unauthenticated users are redirected to login.
@@ -55,7 +55,7 @@ function withPickedProject(request: NextRequest, headers: Headers) {
   if (project) headers.set(PROJECT_HEADER, project);
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // /parabola is open to anyone, but makes the themes of the project the

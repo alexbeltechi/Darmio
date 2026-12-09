@@ -8,14 +8,15 @@
 import type { Document } from "mongodb";
 import { Collections, forgetProjects, getHubDb, getMongoClient, hubProjects, withoutId, type ProjectRow } from "@/lib/db/mongodb";
 import { SETTINGS_KEY } from "@/lib/db/settings";
-import { parseBrain, parseProjectName, PROJECTS_MAX, type ProjectSummary } from "@/lib/cms/projects";
+import { parseBrain, parseProjectName, parseVisibility, PROJECTS_MAX, visibilityOf, type ProjectSummary, type Visibility } from "@/lib/cms/projects";
 import { parsePlan } from "@/lib/cms/planner";
 import { slugify } from "@/lib/slug";
 import { SCHEMA_VERSION } from "@/lib/cms/schema-version";
 
-export const toSummary = ({ slug, name, brain, plan }: ProjectRow): ProjectSummary => ({
+export const toSummary = ({ slug, name, brain, plan, visibility }: ProjectRow): ProjectSummary => ({
   slug,
   name,
+  visibility: visibilityOf({ visibility }),
   ...(brain ? { brain } : {}),
   ...(plan ? { plan } : {}),
 });
@@ -80,9 +81,10 @@ async function freeSlug(name: string, taken: Set<string>): Promise<string> {
 
 /**
  * Add a project. The first goes in the hub's own database; the rest each get
- * a new one. Its site settings start with the project's name.
+ * a new one. Its site settings start with the project's name. It starts
+ * private unless it's told otherwise.
  */
-export async function createProject(input: { name: unknown; brain?: unknown }): Promise<ProjectRow> {
+export async function createProject(input: { name: unknown; brain?: unknown; visibility?: Visibility }): Promise<ProjectRow> {
   const name = parseProjectName(input.name);
   const brain = parseBrain(input.brain);
   const existing = await hubProjects({ fresh: true });
@@ -92,7 +94,7 @@ export async function createProject(input: { name: unknown; brain?: unknown }): 
   const slug = await freeSlug(name, new Set(existing.map((p) => p.slug)));
   const id = crypto.randomUUID();
   const dbName = existing.length === 0 ? hub.databaseName : projectDbName(hub.databaseName, slug, id);
-  const row: ProjectRow = { id, slug, name, dbName, ...(brain ? { brain } : {}), createdAt: new Date().toISOString() };
+  const row: ProjectRow = { id, slug, name, dbName, ...(brain ? { brain } : {}), visibility: input.visibility ?? "private", createdAt: new Date().toISOString() };
 
   // Its database first: if the server refuses it, no project is listed that can't open.
   const client = await getMongoClient();
@@ -121,12 +123,14 @@ export async function ensureFirstProject(): Promise<void> {
   // Nothing there (every project was deleted): there's no old site to keep.
   const content = settings ?? (await hub.collection(Collections.ENTRIES).findOne({}, { projection: { _id: 1 } }));
   if (!content) return;
-  await createProject({ name: (settings?.siteName as string) || "My site" });
+  // That site is already live, so it stays public.
+  await createProject({ name: (settings?.siteName as string) || "My site", visibility: "public" });
 }
 
-/** Rename a project, change its brain, or replace its plan. */
-export async function updateProject(slug: string, updates: { name?: unknown; brain?: unknown; plan?: unknown }): Promise<ProjectRow> {
+/** Rename a project, change its brain, make it public or private, or replace its plan. */
+export async function updateProject(slug: string, updates: { name?: unknown; brain?: unknown; plan?: unknown; visibility?: unknown }): Promise<ProjectRow> {
   const set: Record<string, unknown> = {};
+  if (updates.visibility !== undefined) set.visibility = parseVisibility(updates.visibility);
   if (updates.name !== undefined) set.name = parseProjectName(updates.name);
   const unset: Record<string, ""> = {};
   if (updates.brain !== undefined) {

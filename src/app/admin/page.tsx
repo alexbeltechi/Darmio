@@ -30,7 +30,7 @@ import { openProject } from "@/components/admin/projects/project-actions";
 import { HOME_PATH, NEW_PROJECT_PATH } from "@/components/admin/home/home-routes";
 import { useProjects } from "@/components/admin/home/use-projects";
 import { usePlanner } from "@/components/admin/home/use-planner";
-import { PriorityButton, StatusButton, STATUS_ICONS } from "@/components/admin/home/plan-controls";
+import { PriorityButton, StatusButton, STATUS_ICONS, VisibilityButton } from "@/components/admin/home/plan-controls";
 import { PlannerPanel, type PlannerFilter } from "@/components/admin/home/planner-panel";
 import { MilestoneChip, milestoneText } from "@/components/admin/home/milestone";
 import {
@@ -42,7 +42,7 @@ import {
   type PlannerGroup,
   type ProjectPlan,
 } from "@/lib/cms/planner";
-import { PROJECT_NAME_MAX, type ProjectSummary } from "@/lib/cms/projects";
+import { PROJECT_NAME_MAX, type ProjectSummary, type Visibility } from "@/lib/cms/projects";
 import { cn, formatChangedAt } from "@/lib/utils";
 
 /**
@@ -86,8 +86,8 @@ function HomeProjects() {
   const current = list?.current ?? null;
   const projects = list?.projects ?? [];
   const slugs = projects.map((project) => project.slug);
-  // The site shows the first project made, wherever Home puts its card.
-  const onSiteSlug = projects[0]?.slug;
+  // The site shows the first public project made, wherever Home puts its card.
+  const onSiteSlug = projects.find((project) => project.visibility === "public")?.slug;
   const filtering = Boolean(query || filter.status || filter.priority);
   const matching = projects.filter(
     (project) =>
@@ -175,6 +175,22 @@ function HomeProjects() {
     }
   }
 
+  async function saveVisibility(project: ProjectSummary, visibility: Visibility) {
+    try {
+      const res = await fetch(`/api/admin/projects/${project.slug}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ visibility }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      await reload();
+      dsToast.success(visibility === "public" ? `${project.name} is public` : `${project.name} is private`);
+    } catch (error) {
+      dsToast.error("Couldn't save that", { description: error instanceof Error ? error.message : undefined });
+    }
+  }
+
   async function saveName() {
     if (!renaming || !renaming.name.trim() || savingName) return;
     setSavingName(true);
@@ -197,9 +213,9 @@ function HomeProjects() {
   }
 
   async function deleteProject(project: ProjectSummary) {
-    // The site shows the first project: say what it shows once this one is gone.
-    const onSite = projects[0]?.slug === project.slug;
-    const next = onSite ? projects[1] : undefined;
+    // The site shows the first public project: say what it shows once this one is gone.
+    const onSite = onSiteSlug === project.slug;
+    const next = onSite ? projects.find((p) => p.slug !== project.slug && p.visibility === "public") : undefined;
     const site = onSite
       ? next
         ? ` Your site will show ${next.name} instead.`
@@ -271,6 +287,7 @@ function HomeProjects() {
     <div className="flex items-center">
       <StatusButton value={project.plan?.status ?? "planned"} onChange={(status) => savePlan(project.slug, { ...project.plan, status })} />
       <PriorityButton value={project.plan?.priority ?? "none"} onChange={(priority) => savePlan(project.slug, { ...project.plan, priority })} />
+      <VisibilityButton value={project.visibility} onChange={(visibility) => saveVisibility(project, visibility)} />
     </div>
   );
 

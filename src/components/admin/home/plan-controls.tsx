@@ -4,6 +4,8 @@ import {
   CircleCheck,
   CircleDashed,
   CircleDot,
+  Globe,
+  Lock,
   CirclePause,
   Minus,
   Signal,
@@ -29,6 +31,7 @@ import {
   type PlanPriority,
   type PlanStatus,
 } from "@/lib/cms/planner";
+import { VISIBILITIES, VISIBILITY_LABELS, type Visibility } from "@/lib/cms/projects";
 
 export const STATUS_ICONS: Record<PlanStatus, LucideIcon> = {
   planned: CircleDashed,
@@ -36,6 +39,8 @@ export const STATUS_ICONS: Record<PlanStatus, LucideIcon> = {
   paused: CirclePause,
   done: CircleCheck,
 };
+
+export const VISIBILITY_ICONS: Record<Visibility, LucideIcon> = { public: Globe, private: Lock };
 
 export const PRIORITY_ICONS: Record<PlanPriority, LucideIcon> = {
   none: Minus,
@@ -96,4 +101,9 @@ export function PriorityButton({ value, onChange }: { value: PlanPriority; onCha
   return (
     <IconChoice label="Priority" value={value} icons={PRIORITY_ICONS} labels={PLAN_PRIORITY_LABELS} values={PLAN_PRIORITIES} onChange={onChange} />
   );
+}
+
+/** Whether the site shows the project. Private projects never appear on it. */
+export function VisibilityButton({ value, onChange }: { value: Visibility; onChange: (value: Visibility) => void }) {
+  return <IconChoice label="Visibility" value={value} icons={VISIBILITY_ICONS} labels={VISIBILITY_LABELS} values={VISIBILITIES} onChange={onChange} />;
 }

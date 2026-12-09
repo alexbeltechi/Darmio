@@ -55,8 +55,25 @@ function withPickedProject(request: NextRequest, headers: Headers) {
   if (project) headers.set(PROJECT_HEADER, project);
 }
 
+/** A visitor of the site is never someone: what only this middleware may say is dropped from their request. */
+function asVisitor(request: NextRequest) {
+  const headers = new Headers(request.headers);
+  headers.delete(PROJECT_HEADER);
+  headers.delete("x-cms-actor");
+  headers.delete("x-cms-user-id");
+  return NextResponse.next({ request: { headers } });
+}
+
+const isStaticFile = (pathname: string) => /\.[a-z0-9]+$/i.test(pathname) && !pathname.startsWith("/api/");
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // The site and its public API: nobody picks a project here (a private one never shows).
+  const behindLogin = pathname.startsWith("/admin") || pathname.startsWith("/api/admin/");
+  if (!behindLogin && pathname !== "/parabola" && !pathname.startsWith("/parabola/")) {
+    return isStaticFile(pathname) ? NextResponse.next() : asVisitor(request);
+  }
 
   // /parabola is open to anyone, but makes the themes of the project the
   // admin has picked, so what it publishes is what it shows.
@@ -97,7 +114,8 @@ export async function middleware(request: NextRequest) {
   return forward(request, "user", typeof token.id === "string" ? token.id : token.sub);
 }
 
-// Admin routes and their API, and /parabola (for the picked project)
+// Every page and API route except Next's own files: the admin and /parabola
+// get their project picked; the site's visitors get nothing but the public one.
 export const config = {
-  matcher: ["/admin/:path*", "/api/admin/:path*", "/parabola", "/parabola/:path*"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };

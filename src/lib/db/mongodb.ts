@@ -9,7 +9,7 @@ import type { ProjectPlan } from "@/lib/cms/planner";
 import { MongoClient, Db, type Document } from "mongodb";
 import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
-import { PROJECT_HEADER } from "@/lib/cms/projects";
+import { PROJECT_HEADER, visibilityOf, type Visibility } from "@/lib/cms/projects";
 
 const options = {
   serverSelectionTimeoutMS: 5000, // Timeout after 5s instead of hanging
@@ -77,7 +77,7 @@ export async function getHubDb(): Promise<Db> {
 }
 
 /** A project as the hub stores it; `dbName` is where its content lives. */
-export type ProjectRow = { id: string; slug: string; name: string; dbName: string; brain?: string; plan?: ProjectPlan; createdAt: string };
+export type ProjectRow = { id: string; slug: string; name: string; dbName: string; brain?: string; plan?: ProjectPlan; visibility?: Visibility; createdAt: string };
 
 // Short, because each server instance (and, in dev, each route) keeps its own copy:
 // a project added through one is seen by the others within seconds.
@@ -103,10 +103,16 @@ export async function hubProjects({ fresh = false }: { fresh?: boolean } = {}): 
   return rows;
 }
 
-/** The project slug the request asked for, if this is a request at all (scripts aren't). */
-async function requestedProjectSlug(): Promise<string | null> {
+/**
+ * Who is asking, if this is a request at all (scripts and builds aren't): the
+ * admin or an agent (the middleware says so), with the project they picked,
+ * or a visitor of the site, who never picks one.
+ */
+async function requester(): Promise<{ admin: boolean; slug: string | null } | null> {
   try {
-    return (await headers()).get(PROJECT_HEADER);
+    const list = await headers();
+    const admin = list.has("x-cms-actor");
+    return { admin, slug: admin ? list.get(PROJECT_HEADER) : null };
   } catch (error) {
     unstable_rethrow(error);
     return null;
@@ -114,16 +120,27 @@ async function requestedProjectSlug(): Promise<string | null> {
 }
 
 /**
- * The project this request is for: the one the admin or an agent picked,
- * else the first. Only an install with several projects reads the request,
- * so single-project sites keep their static pages. Null before projects.
+ * The project this request is for. The admin or an agent gets the one they
+ * picked, else the first. The site gets the first public project, and no
+ * project (null) when every one is private. Only an install with several
+ * projects, or a private one, reads the request, so a single public site
+ * keeps its static pages. Null before projects.
  */
 export async function getCurrentProject(): Promise<ProjectRow | null> {
   const projects = await hubProjects();
   if (projects.length === 0) return null;
-  if (projects.length === 1) return projects[0];
-  const slug = await requestedProjectSlug();
-  return projects.find((p) => p.slug === slug) ?? projects[0];
+  if (projects.length === 1 && visibilityOf(projects[0]) === "public") return projects[0];
+  const who = await requester();
+  // Not a request (a script): the first project, as ever.
+  if (!who) return projects[0];
+  if (who.admin) return projects.find((p) => p.slug === who.slug) ?? projects[0];
+  return projects.find((p) => visibilityOf(p) === "public") ?? null;
+}
+
+/** True when the site has nothing to show: projects exist, and every one is private. */
+async function siteIsHidden(): Promise<boolean> {
+  const projects = await hubProjects();
+  return projects.length > 0 && projects.every((p) => visibilityOf(p) === "private");
 }
 
 /**
@@ -133,7 +150,10 @@ export async function getCurrentProject(): Promise<ProjectRow | null> {
 export async function getDb(): Promise<Db> {
   const client = await getMongoClient();
   const project = await getCurrentProject();
-  return project ? client.db(project.dbName) : client.db(hubDbName());
+  if (project) return client.db(project.dbName);
+  // Every project is private and a visitor asked: an empty database, never one of theirs.
+  if (await siteIsHidden()) return client.db(`${hubDbName() ?? "darmio"}-nothing-public`.slice(0, 38));
+  return client.db(hubDbName());
 }
 
 /**

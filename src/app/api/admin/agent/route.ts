@@ -142,6 +142,13 @@ The rule for a custom page: **everything a reader reads or sees as content stays
 - Check it both ways before you say it's done: /post/{slug}/preview?page=custom and ?page=standard. With the page off the post must still read, complete.
 - Afterwards, tell the owner which pieces turned out useful for any post: those are candidates for rung 2.
 
+## The brain (Home's planner)
+When the owner has set up a brain (Settings › Integrations › Brain: a GitHub repo and a token, kept on the server), Home shows that repo's open milestones whose description carries, after its first line, \`Rank: <n>\`, \`Top milestone: <sentence>\`, \`Now: <text>\` and \`By: <YYYY-MM-DD>\`. Read and change them here, not on GitHub, so Home's short cache stays right; the token never leaves the server.
+- GET   /brain/milestones                               { data: { repo, milestones: [{ number, title, url, rank, top, now, by }] } } by Rank (none last); { data: null } with no brain. ?fresh=1 skips the 30-second cache. 502 { error } when GitHub fails.
+- PATCH /brain/milestones/{number} {"now":"4 paid · 1 application"}   Writes only the Now line of that milestone's description. Keep the owner's note after the number.
+- PATCH /brain/milestones/{number} {"move":"up"|"down"}               Swaps its Rank with its neighbour's and numbers the list 1, 2, 3…; only Rank lines change. Moving is the owner's call: do it only when asked.
+- Update Now when you see the number move; both are logged (GET /activity) as brain.now and brain.rank.
+
 ## Categories (id: label)
 ${categories.map((c) => `- ${c.id}: ${c.label}`).join("\n")}
 `;

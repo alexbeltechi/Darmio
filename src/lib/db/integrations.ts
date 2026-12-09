@@ -5,11 +5,13 @@
  * `ConnectionStatus` and `KitStatus`.
  */
 
-import { getDb, Collections } from "@/lib/db/mongodb";
+import { getDb, getHubDb, Collections } from "@/lib/db/mongodb";
 import { decrypt, encrypt } from "@/lib/integrations/crypto";
 import { AuthError, getCredentials, providers, type Account, type TokenSet } from "@/lib/integrations/providers";
 import { PLATFORMS, type ConnectionStatus, type Platform } from "@/lib/integrations/types";
 import type { KitOption, KitStatus } from "@/lib/newsletter/types";
+import type { BrainStatus } from "@/lib/brain/milestones";
+import type { BrainConfig } from "@/lib/brain/github";
 
 interface ConnectionDoc {
   platform: Platform;
@@ -256,6 +258,69 @@ export async function getKitConfig(): Promise<{ apiKey: string; form: KitOption 
     return { apiKey: decrypt(doc.apiKey), form: doc.form, tag: doc.tag };
   } catch {
     await markKitRejected("Stored key can't be read; paste it again");
+    return null;
+  }
+}
+
+// ─── The brain (a GitHub repo the planner reads) ────────────────────────────
+// In the hub, not a project's database: the planner is about every project,
+// so one brain serves them all. Keyed by `provider`, like Kit.
+
+interface BrainDoc {
+  provider: "brain";
+  repo: string;
+  token: string; // encrypted
+  connectedAt: string;
+  /** Set when GitHub rejected the token, or it can't be read. */
+  invalidAt?: string | null;
+  error?: string | null;
+}
+
+async function brainCollection() {
+  return (await getHubDb()).collection<BrainDoc>(Collections.INTEGRATIONS);
+}
+
+async function getBrainDoc(): Promise<BrainDoc | null> {
+  return (await brainCollection()).findOne({ provider: "brain" }, { projection: { _id: 0 } });
+}
+
+function toBrainStatus(doc: BrainDoc | null): BrainStatus {
+  if (!doc) return { state: "unconfigured" };
+  return {
+    state: doc.invalidAt ? "rejected" : "connected",
+    repo: doc.repo,
+    connectedAt: doc.connectedAt,
+    error: doc.invalidAt ? doc.error || "GitHub rejected the token" : undefined,
+  };
+}
+
+export async function getBrainStatus(): Promise<BrainStatus> {
+  return toBrainStatus(await getBrainDoc());
+}
+
+/** Store a repo and token that `checkBrainRepo` has just opened. */
+export async function saveBrain(repo: string, token: string): Promise<BrainStatus> {
+  const doc: BrainDoc = { provider: "brain", repo, token: encrypt(token), connectedAt: new Date().toISOString(), invalidAt: null, error: null };
+  await (await brainCollection()).replaceOne({ provider: "brain" }, doc, { upsert: true });
+  return toBrainStatus(doc);
+}
+
+export async function markBrainRejected(error: string): Promise<void> {
+  await (await brainCollection()).updateOne({ provider: "brain" }, { $set: { invalidAt: new Date().toISOString(), error } });
+}
+
+export async function deleteBrain(): Promise<void> {
+  await (await brainCollection()).deleteOne({ provider: "brain" });
+}
+
+/** The repo and the token, decrypted. Null when the brain isn't set up or its token was rejected: the planner then shows only projects. */
+export async function getBrainConfig(): Promise<BrainConfig | null> {
+  const doc = await getBrainDoc();
+  if (!doc || doc.invalidAt) return null;
+  try {
+    return { repo: doc.repo, token: decrypt(doc.token) };
+  } catch {
+    await markBrainRejected("The stored token can't be read; paste it again");
     return null;
   }
 }

@@ -33,6 +33,8 @@ import { usePlanner } from "@/components/admin/home/use-planner";
 import { PriorityButton, StatusButton, STATUS_ICONS, VisibilityButton } from "@/components/admin/home/plan-controls";
 import { PlannerPanel, type PlannerFilter } from "@/components/admin/home/planner-panel";
 import { MilestoneChip, milestoneText } from "@/components/admin/home/milestone";
+import { BrainMilestones } from "@/components/admin/home/brain-milestones";
+import { useBrain } from "@/components/admin/home/use-brain";
 import {
   arrangeProjects,
   moveGroup,
@@ -55,8 +57,9 @@ import { cn, formatChangedAt } from "@/lib/utils";
  * new project in that group); a project is dragged to a new place or into a
  * group, and a group by its header. Beside them, always, a panel about all of
  * them: the groups, and counts by status and priority that filter the page.
- * A search, + Group and + Project at the top right. Signing in and setting up
- * land here.
+ * A search, + Group and + Project at the top right. With a brain set up
+ * (Settings › Integrations › Brain), its top milestones sit above the
+ * projects, in Rank order. Signing in and setting up land here.
  */
 /** What's being dragged: a project to a new place, or a group to a new position. */
 type Drag = { kind: "project"; slug: string } | { kind: "group"; id: string };
@@ -64,6 +67,7 @@ type Drag = { kind: "project"; slug: string } | { kind: "group"; id: string };
 function HomeProjects() {
   const { list, reload } = useProjects();
   const { layout, change } = usePlanner();
+  const brain = useBrain();
   const [filter, setFilter] = useState<PlannerFilter>({ status: null, priority: null });
   const [drag, setDrag] = useState<Drag | null>(null);
   const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null);
@@ -428,6 +432,19 @@ function HomeProjects() {
           )
         ) : (
           <div className="flex flex-col gap-ds-4 px-5 pb-5">
+            {/* The brain is about every project, so a status or priority filter hides it; the search still reaches it. */}
+            {!filter.status && !filter.priority && (
+              <BrainMilestones
+                state={brain.state}
+                busy={brain.busy}
+                projects={projects}
+                query={query}
+                onOpenProject={(slug) => openProject(slug, current)}
+                onNow={brain.setNow}
+                onMove={brain.move}
+                onRetry={brain.reload}
+              />
+            )}
             {sections.map(({ group, items: inSection }) =>
               group === null ? (
                 // Above the groups: projects in none. Dropping here takes a project out of its group.

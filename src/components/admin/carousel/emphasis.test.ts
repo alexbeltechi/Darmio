@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emphasisWords, lineText } from "./emphasis";
+import { balancedLines, emphasisWords, greedyLines, lineText } from "./emphasis";
 
 test("emphasis keeps the text's own spaces", () => {
   const words = emphasisWords("It is *ready*.");
@@ -22,4 +22,17 @@ test("monochrome drops the stars and nothing is loud", () => {
   const words = emphasisWords("Say *it* loud", false);
   assert.equal(lineText(words), "Say it loud");
   assert.ok(words.every((w) => w.every((r) => !r.loud)));
+});
+
+test("balanced lines come out about as long as each other, in as many lines as filling would", () => {
+  // Each letter 1 wide, a space 1 wide.
+  const width = (line: string[]) => line.join(" ").length;
+  const words = "one two three four five six seven".split(" ");
+  const greedy = greedyLines(words, width, 30);
+  assert.deepEqual(greedy.map((l) => l.join(" ")), ["one two three four five six", "seven"]);
+  const balanced = balancedLines(words, width, 30);
+  assert.equal(balanced.length, 2);
+  assert.deepEqual(balanced.map((l) => l.join(" ")), ["one two three four", "five six seven"]);
+  // One line stays one line.
+  assert.deepEqual(balancedLines(["short"], width, 30), [["short"]]);
 });

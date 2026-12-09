@@ -25,7 +25,7 @@ import {
 } from "@beltechi/parabola";
 import { slugify } from "@/lib/slug";
 import type { CarouselSlideView } from "./carousel-slide";
-import { emphasisWords, lineText, wordText, type EmphasisWord } from "./emphasis";
+import { balancedLines, emphasisWords, lineText, wordText, type EmphasisWord } from "./emphasis";
 
 type Look = { bg: string; fg: string; muted: string; heading: string; body: string; headingWeight: string; bodyWeight: string };
 
@@ -62,16 +62,8 @@ type Line = EmphasisWord[];
 function wrapLines(ctx: CanvasRenderingContext2D, text: string, two: boolean, max: number): Line[] {
   const out: Line[] = [];
   for (const para of text.split("\n")) {
-    const words = emphasisWords(para, two);
-    let line: Line = [];
-    for (const word of words) {
-      const next = [...line, word];
-      if (line.length && ctx.measureText(lineText(next)).width > max) {
-        out.push(line);
-        line = [word];
-      } else line = next;
-    }
-    if (line.length) out.push(line);
+    // Balanced, as the preview's `text-wrap: balance` sets them.
+    out.push(...balancedLines(emphasisWords(para, two), (line) => ctx.measureText(lineText(line)).width, max));
   }
   return out;
 }

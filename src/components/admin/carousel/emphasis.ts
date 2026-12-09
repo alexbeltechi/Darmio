@@ -38,3 +38,36 @@ export const wordText = (word: EmphasisWord) => word.map((r) => r.text).join("")
 
 /** A line of words as it reads, one space between words. */
 export const lineText = (line: EmphasisWord[]) => line.map(wordText).join(" ");
+
+/** Words filled into lines no wider than `max`, as many to a line as fit. A word wider than `max` gets a line of its own. */
+export function greedyLines<T>(words: T[], width: (line: T[]) => number, max: number): T[][] {
+  const out: T[][] = [];
+  let line: T[] = [];
+  for (const word of words) {
+    const next = [...line, word];
+    if (line.length && width(next) > max) {
+      out.push(line);
+      line = [word];
+    } else line = next;
+  }
+  if (line.length) out.push(line);
+  return out;
+}
+
+/**
+ * Lines balanced as CSS's `text-wrap: balance` sets them (the preview): the
+ * narrowest width that keeps the same number of lines as filling to `max`,
+ * found by halving, so the lines come out about as long as each other.
+ */
+export function balancedLines<T>(words: T[], width: (line: T[]) => number, max: number): T[][] {
+  const greedy = greedyLines(words, width, max);
+  if (greedy.length < 2) return greedy;
+  let lo = 0;
+  let hi = max;
+  for (let i = 0; i < 20 && hi - lo > 0.5; i++) {
+    const mid = (lo + hi) / 2;
+    if (greedyLines(words, width, mid).length > greedy.length) lo = mid;
+    else hi = mid;
+  }
+  return greedyLines(words, width, hi);
+}

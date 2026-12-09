@@ -122,9 +122,10 @@ export function brainMilestones(raw: GitHubMilestone[]): BrainMilestone[] {
 /**
  * The description with one line set to a new value and every other line, and
  * its line endings, as they were. A missing line is added after the last of
- * the four that's there, or after the first line.
+ * the four that's there, or after the first line. `null` takes the line out
+ * (as when a move is put back on a milestone that had no Rank).
  */
-export function setBrainLine(description: string | null | undefined, key: BrainKey, value: string): string {
+export function setBrainLine(description: string | null | undefined, key: BrainKey, value: string | null): string {
   const text = description ?? "";
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
   const lines = text.split(/\r?\n/);
@@ -132,6 +133,11 @@ export function setBrainLine(description: string | null | undefined, key: BrainK
   const end = footer === -1 ? lines.length : footer;
   const pattern = lineOf(key);
   const at = lines.slice(0, end).findIndex((line) => pattern.test(line));
+  if (value === null) {
+    if (at === -1) return text;
+    lines.splice(at, 1);
+    return lines.join(newline);
+  }
   if (at !== -1) {
     lines[at] = lines[at].replace(pattern, (_all, label: string) => `${label} ${value}`);
     return lines.join(newline);

@@ -89,6 +89,14 @@ describe("setBrainLine", () => {
     assert.equal(setBrainLine("Only line", "rank", "2"), "Only line\nRank: 2");
     assert.equal(setBrainLine("", "rank", "2"), "Rank: 2");
   });
+
+  it("takes a line out with null and keeps everything else", () => {
+    const with5 = "x\r\nRank: 5\r\nTop milestone: a\r\n---\r\nRank: 9";
+    assert.equal(setBrainLine(with5, "rank", null), "x\r\nTop milestone: a\r\n---\r\nRank: 9");
+    assert.equal(setBrainLine("x\nTop milestone: a", "rank", null), "x\nTop milestone: a");
+    const noRank = "x\nTop milestone: a\nNow: 1" + FOOTER;
+    assert.equal(setBrainLine(setBrainLine(noRank, "rank", "3"), "rank", null), noRank);
+  });
 });
 
 describe("Now", () => {
@@ -237,6 +245,17 @@ describe("GitHub (faked)", () => {
     await assert.rejects(moveBrainMilestone(config, 2, "up"), /Nothing moved/);
     assert.equal(store[1].description, before[1]);
     assert.equal(store[2].description, before[2]);
+  });
+
+  it("takes an added Rank out again when the move is put back", async () => {
+    // 5 has no Rank, so moving it up numbers the list: 5 gets Rank 3 first, then 4's write fails.
+    store[5] = { number: 5, title: "E", description: "e\nTop milestone: five\nNow: 2" + FOOTER };
+    const before5 = store[5].description;
+    const before4 = store[4].description;
+    failPatch = { number: 4, after: 0 };
+    await assert.rejects(moveBrainMilestone(config, 5, "up"), /Nothing moved/);
+    assert.equal(store[5].description, before5);
+    assert.equal(store[4].description, before4);
   });
 
   it("says the order is half-changed when putting it back fails too", async () => {

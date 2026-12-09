@@ -100,11 +100,11 @@ export async function readBrainMilestones(config: BrainConfig, { fresh = false }
 }
 
 /**
- * Set one line of a milestone's description, read fresh from GitHub just
+ * Set one line of a milestone's description (null takes it out), read fresh from GitHub just
  * before, so a change made there since isn't overwritten; every other line
  * stays as it is.
  */
-export async function writeBrainLine(config: BrainConfig, number: number, key: BrainKey, value: string): Promise<void> {
+export async function writeBrainLine(config: BrainConfig, number: number, key: BrainKey, value: string | null): Promise<void> {
   const path = `/repos/${config.repo}/milestones/${number}`;
   const current = (await (await github(config, path, "Reading the milestone")).json()) as GitHubMilestone;
   const description = setBrainLine(current.description, key, value);
@@ -131,9 +131,9 @@ export async function moveBrainMilestone(config: BrainConfig, number: number, mo
       if (done.length === 0) throw error;
       const reason = error instanceof Error ? error.message : "GitHub refused a write";
       try {
-        // Back to how it was, newest first. A Rank that wasn't there can't be taken out by a line change, so it stays as written.
+        // Back to how it was, newest first; a milestone that had no Rank loses the line again.
         for (const written of [...done].reverse()) {
-          if (written.was !== null) await writeBrainLine(config, written.number, "rank", String(written.was));
+          await writeBrainLine(config, written.number, "rank", written.was === null ? null : String(written.was));
         }
       } catch {
         const titles = new Map(list.map((m) => [m.number, m.title]));

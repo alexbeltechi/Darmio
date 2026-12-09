@@ -24,6 +24,17 @@ import type { BrainState } from "./use-brain";
 
 const SETTINGS_PATH = "/admin/settings";
 
+/** The milestones a search finds: by the project's name or the sentence. */
+function brainMatches(milestones: BrainMilestone[], query: string): BrainMilestone[] {
+  return milestones.filter((m) => !query || m.title.toLowerCase().includes(query) || m.top.toLowerCase().includes(query));
+}
+
+/** Whether the brain's section has anything to show for this search: a milestone it finds, or an error to read. */
+export function brainHasResults(state: BrainState, query: string): boolean {
+  if (state.kind === "error" || state.kind === "rejected") return true;
+  return state.kind === "ready" && brainMatches(state.milestones, query).length > 0;
+}
+
 /**
  * The brain's top milestones on Home, a section above the projects, in Rank
  * order: one card per brain project, its name large as a project's, then
@@ -94,7 +105,7 @@ export function BrainMilestones({
   }
 
   const byName = new Map(projects.map((project) => [matchName(project.name), project]));
-  const list = state.milestones.filter((m) => !query || m.title.toLowerCase().includes(query) || m.top.toLowerCase().includes(query));
+  const list = brainMatches(state.milestones, query);
   if (list.length === 0) return null;
   const all = state.milestones;
   const { canWrite } = state;

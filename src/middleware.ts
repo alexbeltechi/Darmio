@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { PROJECT_COOKIE, PROJECT_HEADER } from "@/lib/cms/projects";
+import { ACTOR_HEADER, PROOF_HEADER, USER_HEADER, proofSecret, signActor } from "@/lib/api/request-proof";
 
 function constantTimeEquals(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -34,53 +35,53 @@ function hasValidAgentToken(request: NextRequest): boolean {
 }
 
 /**
- * Pass the request on, saying who made it: `x-cms-actor` is "agent" or "user"
- * and `x-cms-user-id` the signed-in person's id (neither taken from the client).
+ * A request's headers with everything only this middleware may say removed.
+ * Every pass-through starts from this, so a client can never claim to be
+ * the admin or an agent, or to have picked a project. (The pages and APIs
+ * behind it also check the proof `forward` adds, so a request that never
+ * reaches this middleware, like a visitor's to the site, can't fake it either.)
  */
-function forward(request: NextRequest, actor: "agent" | "user", userId?: string) {
+function cleanHeaders(request: NextRequest): Headers {
   const headers = new Headers(request.headers);
-  headers.set("x-cms-actor", actor);
-  headers.delete("x-cms-user-id");
-  if (userId) headers.set("x-cms-user-id", userId);
+  for (const name of [ACTOR_HEADER, USER_HEADER, PROOF_HEADER, PROJECT_HEADER]) headers.delete(name);
+  return headers;
+}
+
+/**
+ * Pass the request on, saying who made it: `x-cms-actor` is "agent" or "user"
+ * and `x-cms-user-id` the signed-in person's id, with a signed proof of both
+ * and of the project asked for.
+ */
+async function forward(request: NextRequest, actor: "agent" | "user", userId?: string) {
+  const headers = cleanHeaders(request);
+  headers.set(ACTOR_HEADER, actor);
+  if (userId) headers.set(USER_HEADER, userId);
   // Which project: a person's from the switcher's cookie; an agent names it
   // in the header itself (no header means the first project).
-  if (actor === "user") withPickedProject(request, headers);
-  return NextResponse.next({ request: { headers } });
-}
-
-/** The project the switcher picked (its cookie), for the request's header; none means the first. */
-function withPickedProject(request: NextRequest, headers: Headers) {
-  headers.delete(PROJECT_HEADER);
-  const project = request.cookies.get(PROJECT_COOKIE)?.value;
+  const project = actor === "user" ? request.cookies.get(PROJECT_COOKIE)?.value : request.headers.get(PROJECT_HEADER);
   if (project) headers.set(PROJECT_HEADER, project);
-}
-
-/** A visitor of the site is never someone: what only this middleware may say is dropped from their request. */
-function asVisitor(request: NextRequest) {
-  const headers = new Headers(request.headers);
-  headers.delete(PROJECT_HEADER);
-  headers.delete("x-cms-actor");
-  headers.delete("x-cms-user-id");
+  const secret = proofSecret();
+  if (secret) headers.set(PROOF_HEADER, await signActor(secret, actor, project ?? ""));
   return NextResponse.next({ request: { headers } });
 }
 
-const isStaticFile = (pathname: string) => /\.[a-z0-9]+$/i.test(pathname) && !pathname.startsWith("/api/");
+/** Pass the request on as nobody: no project asked for, nothing claimed. */
+function asVisitor(request: NextRequest) {
+  return NextResponse.next({ request: { headers: cleanHeaders(request) } });
+}
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // The site and its public API: nobody picks a project here (a private one never shows).
-  const behindLogin = pathname.startsWith("/admin") || pathname.startsWith("/api/admin/");
-  if (!behindLogin && pathname !== "/parabola" && !pathname.startsWith("/parabola/")) {
-    return isStaticFile(pathname) ? NextResponse.next() : asVisitor(request);
-  }
-
-  // /parabola is open to anyone, but makes the themes of the project the
-  // admin has picked, so what it publishes is what it shows.
-  if (pathname === "/parabola" || pathname.startsWith("/parabola/")) {
-    const headers = new Headers(request.headers);
-    withPickedProject(request, headers);
-    return NextResponse.next({ request: { headers } });
+  // Previews of unpublished work (the page itself answers 404 without a
+  // session): a signed-in owner sees the project they picked, anyone else is a visitor.
+  // /parabola is open to anyone, but a signed-in person gets the themes of
+  // the project they picked, so what it publishes is what it shows.
+  const isPreview = /^\/post\/[^/]+\/preview$/.test(pathname) || /^\/[^/]+\/preview$/.test(pathname);
+  if (isPreview || pathname === "/parabola" || pathname.startsWith("/parabola/")) {
+    const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
+    if (!token) return asVisitor(request);
+    return forward(request, "user", typeof token.id === "string" ? token.id : token.sub);
   }
 
   // Always allow these routes without authentication
@@ -90,7 +91,7 @@ export async function middleware(request: NextRequest) {
     pathname === "/admin/reset" ||
     pathname.startsWith("/api/auth")
   ) {
-    return NextResponse.next();
+    return asVisitor(request);
   }
 
   if (pathname.startsWith("/api/admin/") && hasValidAgentToken(request)) {
@@ -114,8 +115,9 @@ export async function middleware(request: NextRequest) {
   return forward(request, "user", typeof token.id === "string" ? token.id : token.sub);
 }
 
-// Every page and API route except Next's own files: the admin and /parabola
-// get their project picked; the site's visitors get nothing but the public one.
+// The admin and its API, the previews, and /parabola. The site itself is not
+// here: it needs no middleware, and what a visitor sends is ignored because
+// the server believes only a request this middleware signed (request-proof.ts).
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/admin/:path*", "/api/admin/:path*", "/post/:slug/preview", "/:category/preview", "/parabola", "/parabola/:path*"],
 };

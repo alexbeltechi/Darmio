@@ -9,7 +9,8 @@ import type { ProjectPlan } from "@/lib/cms/planner";
 import { MongoClient, Db, type Document } from "mongodb";
 import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
-import { PROJECT_HEADER, visibilityOf, type Visibility } from "@/lib/cms/projects";
+import { visibilityOf, type Visibility } from "@/lib/cms/projects";
+import { verifyActor } from "@/lib/api/request-proof";
 
 const options = {
   serverSelectionTimeoutMS: 5000, // Timeout after 5s instead of hanging
@@ -82,11 +83,13 @@ export type ProjectRow = { id: string; slug: string; name: string; dbName: strin
 // Short, because each server instance (and, in dev, each route) keeps its own copy:
 // a project added through one is seen by the others within seconds.
 const PROJECTS_TTL_MS = 5_000;
-let projectsCache: { at: number; rows: ProjectRow[] } | null = null;
+// Kept on `globalThis`, as the connection is, so every route's copy of this module in one
+// server shares it, and a change made through one is forgotten by all of them at once.
+const globalWithProjects = global as typeof globalThis & { _darmioProjects?: { at: number; rows: ProjectRow[] } | null };
 
 /** Forget the cached project list, after one is added or changed. */
 export function forgetProjects() {
-  projectsCache = null;
+  globalWithProjects._darmioProjects = null;
 }
 
 /**
@@ -95,11 +98,12 @@ export function forgetProjects() {
  * lists, switches or changes projects.
  */
 export async function hubProjects({ fresh = false }: { fresh?: boolean } = {}): Promise<ProjectRow[]> {
-  if (!fresh && projectsCache && Date.now() - projectsCache.at < PROJECTS_TTL_MS) return projectsCache.rows;
+  const cached = globalWithProjects._darmioProjects;
+  if (!fresh && cached && Date.now() - cached.at < PROJECTS_TTL_MS) return cached.rows;
   const db = await getHubDb();
   const docs = await db.collection(Collections.PROJECTS).find({}).sort({ createdAt: 1 }).toArray();
   const rows = docs.map((doc) => withoutId<ProjectRow>(doc));
-  projectsCache = { at: Date.now(), rows };
+  globalWithProjects._darmioProjects = { at: Date.now(), rows };
   return rows;
 }
 
@@ -110,9 +114,9 @@ export async function hubProjects({ fresh = false }: { fresh?: boolean } = {}): 
  */
 async function requester(): Promise<{ admin: boolean; slug: string | null } | null> {
   try {
-    const list = await headers();
-    const admin = list.has("x-cms-actor");
-    return { admin, slug: admin ? list.get(PROJECT_HEADER) : null };
+    // Only a request the middleware signed is the admin's or an agent's; a header a visitor sends proves nothing.
+    const who = await verifyActor(await headers());
+    return { admin: who !== null, slug: who?.project ?? null };
   } catch (error) {
     unstable_rethrow(error);
     return null;
@@ -137,6 +141,13 @@ export async function getCurrentProject(): Promise<ProjectRow | null> {
   return projects.find((p) => visibilityOf(p) === "public") ?? null;
 }
 
+/**
+ * Where a visitor reads when every project is private: a database no project
+ * can have (project databases are named with a hyphen and their slug, never
+ * with underscores), so it is always empty.
+ */
+const NO_PUBLIC_SITE_DB = "darmio_no_public_site";
+
 /** True when the site has nothing to show: projects exist, and every one is private. */
 async function siteIsHidden(): Promise<boolean> {
   const projects = await hubProjects();
@@ -152,7 +163,7 @@ export async function getDb(): Promise<Db> {
   const project = await getCurrentProject();
   if (project) return client.db(project.dbName);
   // Every project is private and a visitor asked: an empty database, never one of theirs.
-  if (await siteIsHidden()) return client.db(`${hubDbName() ?? "darmio"}-nothing-public`.slice(0, 38));
+  if (await siteIsHidden()) return client.db(NO_PUBLIC_SITE_DB);
   return client.db(hubDbName());
 }
 

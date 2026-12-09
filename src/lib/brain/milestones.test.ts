@@ -10,7 +10,7 @@ import {
   rerank,
   setBrainLine,
   toBrainMilestone,
-  withNowCount,
+  stepNow,
   type BrainMilestone,
 } from "./milestones";
 import { BrainAuthError, clearBrainCache, moveBrainMilestone, readBrainMilestones, writeBrainLine } from "./github";
@@ -100,10 +100,15 @@ describe("Now", () => {
     assert.equal(nowCount(null), null);
   });
 
-  it("changes the number and keeps the note", () => {
-    assert.equal(withNowCount("3 paid · 1 application", 4), "4 paid · 1 application");
-    assert.equal(withNowCount("not reported", 1), "1");
-    assert.equal(withNowCount("0 deposits", -1), "0 deposits");
+  it("moves the number and keeps the note", () => {
+    assert.equal(stepNow("3 paid · 1 application", 1), "4 paid · 1 application");
+    assert.equal(stepNow("0 deposits", -1), "0 deposits");
+  });
+
+  it("offers no step on a Now without a leading number, so its note is never lost", () => {
+    assert.equal(stepNow("not reported (no ticket tracks the visa)", 1), null);
+    assert.equal(stepNow("2026-12-08: nothing yet", -1), null);
+    assert.equal(stepNow(null, 1), null);
   });
 
   it("takes one line of text", () => {
@@ -118,18 +123,27 @@ describe("Now", () => {
 const m = (number: number, rank: number | null, title = `P${number}`): BrainMilestone => ({ number, title, url: "", rank, top: "t", now: null, by: null });
 
 describe("rerank", () => {
-  it("swaps with the neighbour", () => {
-    assert.deepEqual(rerank([m(1, 1), m(2, 2), m(3, 3)], 3, "up"), [
-      { number: 3, rank: 2 },
-      { number: 2, rank: 3 },
+  it("swaps only the two neighbours' Rank values", () => {
+    assert.deepEqual(rerank([m(1, 1), m(2, 2), m(3, 3), m(4, 4)], 3, "up"), [
+      { number: 3, rank: 2, was: 3 },
+      { number: 2, rank: 3, was: 2 },
     ]);
   });
 
-  it("closes gaps and numbers a milestone without a Rank", () => {
-    assert.deepEqual(rerank([m(1, 1), m(2, 5), m(3, null)], 3, "up"), [
-      { number: 3, rank: 2 },
-      { number: 2, rank: 3 },
+  it("keeps gaps: a swap never renumbers the others", () => {
+    assert.deepEqual(rerank([m(1, 1), m(2, 5), m(3, 9)], 2, "down"), [
+      { number: 2, rank: 9, was: 5 },
+      { number: 3, rank: 5, was: 9 },
     ]);
+  });
+
+  it("numbers the list only when the two tie or one has no Rank", () => {
+    assert.deepEqual(rerank([m(1, 1), m(2, 5), m(3, null)], 3, "up"), [
+      { number: 3, rank: 2, was: null },
+      { number: 2, rank: 3, was: 5 },
+    ]);
+    // A tie: B goes above A by numbering; B already holds 2, so only A is written.
+    assert.deepEqual(rerank([m(1, 1), m(2, 2, "A"), m(3, 2, "B")], 3, "up"), [{ number: 2, rank: 3, was: 2 }]);
   });
 
   it("does nothing at the ends", () => {
@@ -140,8 +154,8 @@ describe("rerank", () => {
 
 describe("matchName", () => {
   it("ignores case, accents and punctuation", () => {
-    assert.equal(matchName("Beiuș"), matchName("beius"));
-    assert.equal(matchName("beltechi.com"), matchName("Beltechi com"));
+    assert.equal(matchName("Café Noël"), matchName("cafe noel"));
+    assert.equal(matchName("example.com"), matchName("Example com"));
   });
 });
 
@@ -152,15 +166,19 @@ describe("GitHub (faked)", () => {
   let store: Record<number, { number: number; title: string; description: string }>;
   let calls: { method: string; url: string; auth: string | null; body?: string }[];
   let failWith: number | null;
+  /** PATCHes that fail: a milestone number, and how many of its PATCHes go through first. */
+  let failPatch: { number: number; after: number } | null;
 
   beforeEach(() => {
     clearBrainCache();
     failWith = null;
+    failPatch = null;
     calls = [];
     store = {
       1: { number: 1, title: "A", description: "a\nRank: 1\nTop milestone: one\nNow: 1 done" + FOOTER },
       2: { number: 2, title: "B", description: "b\nRank: 2\nTop milestone: two\nNow: 0" + FOOTER },
       3: { number: 3, title: "C", description: "c · no top milestone" },
+      4: { number: 4, title: "D", description: "d\nRank: 7\nTop milestone: four" + FOOTER },
     };
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
@@ -171,6 +189,10 @@ describe("GitHub (faked)", () => {
       const one = url.match(/\/milestones\/(\d+)$/);
       if (one) {
         const milestone = store[Number(one[1])];
+        if (method === "PATCH" && failPatch?.number === milestone.number) {
+          if (failPatch.after <= 0) return new Response(JSON.stringify({ message: "server error" }), { status: 500 });
+          failPatch.after -= 1;
+        }
         if (method === "PATCH") milestone.description = JSON.parse(init?.body as string).description;
         return Response.json(milestone);
       }
@@ -183,7 +205,7 @@ describe("GitHub (faked)", () => {
 
   it("reads with the token, server side, and caches the read", async () => {
     const list = await readBrainMilestones(config);
-    assert.deepEqual(list.map((x) => x.title), ["A", "B"]);
+    assert.deepEqual(list.map((x) => x.title), ["A", "B", "D"]);
     await readBrainMilestones(config);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].auth, "Bearer t0ken");
@@ -199,11 +221,37 @@ describe("GitHub (faked)", () => {
     assert.equal((await readBrainMilestones(config))[1].now, "1 sold");
   });
 
-  it("moves a milestone by swapping Ranks", async () => {
+  it("moves a milestone by swapping Ranks, writing nothing else", async () => {
+    const before4 = store[4].description;
     await moveBrainMilestone(config, 2, "up");
     assert.match(store[1].description, /\nRank: 2\n/);
     assert.match(store[2].description, /\nRank: 1\n/);
     assert.equal(store[3].description, "c · no top milestone");
+    assert.equal(store[4].description, before4);
+    assert.deepEqual(calls.filter((c) => c.method === "PATCH").map((c) => c.url.split("/").pop()), ["2", "1"]);
+  });
+
+  it("puts the first Rank back when the second write fails", async () => {
+    const before = { 1: store[1].description, 2: store[2].description };
+    failPatch = { number: 1, after: 0 };
+    await assert.rejects(moveBrainMilestone(config, 2, "up"), /Nothing moved/);
+    assert.equal(store[1].description, before[1]);
+    assert.equal(store[2].description, before[2]);
+  });
+
+  it("says the order is half-changed when putting it back fails too", async () => {
+    // Milestone 2's move goes through, milestone 1's fails, and putting 2 back fails too.
+    failPatch = { number: 1, after: 0 };
+    let patches2 = 0;
+    const inner = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === "PATCH" && String(input).endsWith("/milestones/2") && ++patches2 > 1) {
+        return new Response(JSON.stringify({ message: "down" }), { status: 500 });
+      }
+      return inner(input, init);
+    }) as typeof fetch;
+    await assert.rejects(moveBrainMilestone(config, 2, "up"), /half-changed.*A to 2/);
+    assert.match(store[2].description, /\nRank: 1\n/);
   });
 
   it("says when GitHub refuses the token", async () => {

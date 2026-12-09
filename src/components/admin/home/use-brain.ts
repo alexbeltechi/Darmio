@@ -9,12 +9,17 @@ export type BrainState =
   /** No brain set up: Home shows projects only. */
   | { kind: "off" }
   | { kind: "error"; error: string }
-  | { kind: "ready"; repo: string; milestones: BrainMilestone[] };
+  /** GitHub refused the token: a new one is pasted in Settings. */
+  | { kind: "rejected"; repo?: string; error: string }
+  | { kind: "ready"; repo: string; canWrite: boolean; milestones: BrainMilestone[] };
 
 async function readBrain(res: Response): Promise<BrainState> {
   const json = await res.json().catch(() => ({}));
   if (!res.ok) return { kind: "error", error: json.error || `GitHub didn't answer (${res.status})` };
-  return json.data ? { kind: "ready", repo: json.data.repo, milestones: json.data.milestones } : { kind: "off" };
+  const data = json.data;
+  if (!data) return { kind: "off" };
+  if (data.state === "rejected") return { kind: "rejected", repo: data.repo, error: data.error || "GitHub rejected the token" };
+  return { kind: "ready", repo: data.repo, canWrite: data.canWrite !== false, milestones: data.milestones };
 }
 
 /**
@@ -48,7 +53,7 @@ export function useBrain() {
         body: JSON.stringify(body),
       });
       const next = await readBrain(res);
-      if (next.kind === "error") throw new Error(next.error);
+      if (next.kind === "error" || next.kind === "rejected") throw new Error(next.error);
       setState(next);
     } catch (error) {
       dsToast.error("Couldn't save to the brain", { description: error instanceof Error ? error.message : undefined });

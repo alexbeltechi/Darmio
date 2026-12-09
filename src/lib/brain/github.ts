@@ -14,11 +14,12 @@ import {
   type BrainMilestone,
   type BrainMove,
   type GitHubMilestone,
+  type RankChange,
 } from "./milestones";
 
 const API = "https://api.github.com";
 
-/** How long a read of the milestones is reused. Short: Alex or an agent may change one on GitHub at any time. */
+/** How long a read of the milestones is reused. Short: the owner or an agent may change one on GitHub at any time. */
 export const BRAIN_CACHE_MS = 30_000;
 
 export type BrainConfig = { repo: string; token: string };
@@ -112,10 +113,34 @@ export async function writeBrainLine(config: BrainConfig, number: number, key: B
   await github(config, path, "Saving the milestone", { method: "PATCH", body: JSON.stringify({ description }) });
 }
 
-/** Move a milestone a place up or down: the Rank lines that change are written, one milestone at a time. */
+/**
+ * Move a milestone a place up or down: the Rank lines that change are
+ * written one milestone at a time. If a write fails after another went
+ * through, the ones written are put back; if that fails too, the error says
+ * the order is half-changed and how to finish it by hand.
+ */
 export async function moveBrainMilestone(config: BrainConfig, number: number, move: BrainMove): Promise<void> {
   const list = await readBrainMilestones(config, { fresh: true });
-  for (const change of rerank(list, number, move)) {
-    await writeBrainLine(config, change.number, "rank", String(change.rank));
+  const changes = rerank(list, number, move);
+  const done: RankChange[] = [];
+  for (const change of changes) {
+    try {
+      await writeBrainLine(config, change.number, "rank", String(change.rank));
+      done.push(change);
+    } catch (error) {
+      if (done.length === 0) throw error;
+      const reason = error instanceof Error ? error.message : "GitHub refused a write";
+      try {
+        // Back to how it was, newest first. A Rank that wasn't there can't be taken out by a line change, so it stays as written.
+        for (const written of [...done].reverse()) {
+          if (written.was !== null) await writeBrainLine(config, written.number, "rank", String(written.was));
+        }
+      } catch {
+        const titles = new Map(list.map((m) => [m.number, m.title]));
+        const left = changes.filter((c) => !done.includes(c)).map((c) => `${titles.get(c.number) ?? c.number} to ${c.rank}`);
+        throw new Error(`The order is half-changed: ${reason}. Set Rank of ${left.join(", ")} by hand on GitHub, or move it again.`);
+      }
+      throw new Error(`${reason}. Nothing moved: the Rank already written was put back.`);
+    }
   }
 }

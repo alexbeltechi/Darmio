@@ -30,7 +30,7 @@ export async function PUT(request: NextRequest) {
   try {
     const checked = await checkBrainRepo({ repo, token });
     clearBrainCache();
-    return NextResponse.json({ data: { ...(await saveBrain(checked.repo, token)), canWrite: checked.canWrite } });
+    return NextResponse.json({ data: await saveBrain(checked.repo, token, checked.canWrite) });
   } catch (error) {
     if (error instanceof BrainAuthError) return NextResponse.json({ error: error.message }, { status: 400 });
     if (isDatabaseError(error)) return handleDatabaseError(error);

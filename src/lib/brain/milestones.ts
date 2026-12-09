@@ -47,6 +47,8 @@ export type BrainStatus = {
   state: "unconfigured" | "connected" | "rejected";
   repo?: string;
   connectedAt?: string;
+  /** Whether the token may write milestones (GitHub's answer when it was connected). Without it, Now and Rank are read-only. */
+  canWrite?: boolean;
   /** Why the token is rejected, when known. */
   error?: string;
 };
@@ -159,33 +161,48 @@ export function nowCount(now: string | null): number | null {
   return match ? Number(match[1]) : null;
 }
 
-/** The Now with its leading number changed and the note after it kept; a Now without one becomes the number. */
-export function withNowCount(now: string | null, count: number): string {
-  const n = String(Math.max(0, Math.round(count)));
-  if (nowCount(now) === null) return n;
-  return (now as string).replace(/^(\s*)\d+/, `$1${n}`);
+/**
+ * The Now with its leading number moved by `by` (never below 0) and the note
+ * after it kept, or null when it has no leading number to move: then only
+ * typing a new Now makes sense, so nothing is written over the note.
+ */
+export function stepNow(now: string | null, by: number): string | null {
+  const count = nowCount(now);
+  if (count === null) return null;
+  return (now as string).replace(/^(\s*)\d+/, `$1${Math.max(0, count + by)}`);
 }
 
 export const BRAIN_MOVES = ["up", "down"] as const;
 export type BrainMove = (typeof BRAIN_MOVES)[number];
 
+/** One Rank line to write, with the value it had, so a half-done move can be put back. */
+export type RankChange = { number: number; rank: number; was: number | null };
+
 /**
- * The Rank changes that move one milestone a place up or down: the list in
- * its order, the two swapped, then numbered 1, 2, 3…, so gaps and ties close
- * as a side effect. Only milestones whose Rank changes are listed; moving the
+ * The Rank changes that move one milestone a place up or down. Normally the
+ * two neighbours swap their Rank values and nothing else is written. Only
+ * when they can't swap (the same Rank, or one has none) is the list numbered
+ * 1, 2, 3… in its new order, writing just the Ranks that change. Moving the
  * first up or the last down changes nothing.
  */
-export function rerank(list: BrainMilestone[], number: number, move: BrainMove): { number: number; rank: number }[] {
+export function rerank(list: BrainMilestone[], number: number, move: BrainMove): RankChange[] {
   const ordered = sortByRank(list);
   const at = ordered.findIndex((m) => m.number === number);
   if (at === -1) throw new Error(`Milestone ${number} isn't in the brain's planner`);
   const to = move === "up" ? at - 1 : at + 1;
   if (to < 0 || to >= ordered.length) return [];
-  [ordered[at], ordered[to]] = [ordered[to], ordered[at]];
-  return ordered.map((m, index) => ({ number: m.number, rank: index + 1, was: m.rank })).filter((m) => m.rank !== m.was).map(({ number: n, rank }) => ({ number: n, rank }));
+  const [mine, theirs] = [ordered[at], ordered[to]];
+  if (mine.rank !== null && theirs.rank !== null && mine.rank !== theirs.rank) {
+    return [
+      { number: mine.number, rank: theirs.rank, was: mine.rank },
+      { number: theirs.number, rank: mine.rank, was: theirs.rank },
+    ];
+  }
+  [ordered[at], ordered[to]] = [theirs, mine];
+  return ordered.map((m, index) => ({ number: m.number, rank: index + 1, was: m.rank })).filter((m) => m.rank !== m.was);
 }
 
-/** A name as two spellings of it compare: no case, accents or punctuation ("Beiuș" = "beius"). */
+/** A name as two spellings of it compare: no case, accents or punctuation ("Café Noël" = "cafe noel"). */
 export function matchName(name: string): string {
   return name
     .normalize("NFD")

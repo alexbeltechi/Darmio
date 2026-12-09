@@ -34,7 +34,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
   try {
     const config = await getBrainConfig();
-    if (!config) return NextResponse.json({ error: "No brain is set up: Settings › Integrations › Brain" }, { status: 409 });
+    if (!config) return NextResponse.json({ error: "No working brain: connect it in Settings › Integrations › Brain" }, { status: 409 });
+    if (!config.canWrite) {
+      return NextResponse.json({ error: "GitHub refuses writes unless the token has Issues: read and write. Replace it in Settings › Integrations › Brain." }, { status: 403 });
+    }
     try {
       if (now !== null) await writeBrainLine(config, number, "now", now);
       else if (move) await moveBrainMilestone(config, number, move);
@@ -47,7 +50,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         label: title,
         detail: now !== null ? `Now: ${now}` : `moved ${move}`,
       });
-      return NextResponse.json({ data: { repo: config.repo, milestones } });
+      return NextResponse.json({ data: { state: "connected", repo: config.repo, canWrite: true, milestones } });
     } catch (error) {
       if (error instanceof BrainAuthError && error.revoked) await markBrainRejected(error.message);
       return NextResponse.json({ error: error instanceof Error ? error.message : "Couldn't write to the brain" }, { status: 502 });

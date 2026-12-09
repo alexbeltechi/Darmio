@@ -17,10 +17,12 @@ import {
   DsField,
   DsInput,
 } from "@beltechi/parabola";
-import { BRAIN_NOW_MAX, matchName, nowCount, withNowCount, type BrainMilestone, type BrainMove } from "@/lib/brain/milestones";
+import { BRAIN_NOW_MAX, matchName, stepNow, type BrainMilestone, type BrainMove } from "@/lib/brain/milestones";
 import type { ProjectSummary } from "@/lib/cms/projects";
 import { shortDay } from "./milestone";
 import type { BrainState } from "./use-brain";
+
+const SETTINGS_PATH = "/admin/settings";
 
 /**
  * The brain's top milestones on Home, a section above the projects, in Rank
@@ -70,15 +72,22 @@ export function BrainMilestones({
     </div>
   );
 
-  if (state.kind === "error") {
+  if (state.kind === "error" || state.kind === "rejected") {
     return (
       <section className="flex flex-col pb-ds-20">
         {header}
         <div className="flex flex-wrap items-center gap-ds-8 px-ds-8 py-3 text-small text-ds-highlight">
           <span>Couldn&apos;t read the brain: {state.error}</span>
-          <DsButton size="small" onClick={onRetry}>
-            Try again
-          </DsButton>
+          {/* A refused token is fixed in Settings; anything else may pass on its own. */}
+          {state.kind === "rejected" ? (
+            <DsButton size="small" href={`${SETTINGS_PATH}#brain`}>
+              Settings › Integrations › Brain
+            </DsButton>
+          ) : (
+            <DsButton size="small" onClick={onRetry}>
+              Try again
+            </DsButton>
+          )}
         </div>
       </section>
     );
@@ -88,6 +97,7 @@ export function BrainMilestones({
   const list = state.milestones.filter((m) => !query || m.title.toLowerCase().includes(query) || m.top.toLowerCase().includes(query));
   if (list.length === 0) return null;
   const all = state.milestones;
+  const { canWrite } = state;
 
   return (
     <section className="flex flex-col pb-ds-20">
@@ -95,7 +105,9 @@ export function BrainMilestones({
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-5 pt-ds-8">
         {list.map((milestone) => {
           const project = byName.get(matchName(milestone.title));
-          const count = nowCount(milestone.now);
+          // A Now without a leading number ("not reported") is only retyped, so its note is never written over.
+          const up = stepNow(milestone.now, 1);
+          const down = stepNow(milestone.now, -1);
           const place = all.findIndex((m) => m.number === milestone.number);
           const saving = busy === milestone.number;
           return (
@@ -145,32 +157,31 @@ export function BrainMilestones({
                 </DsDropdown>
 
                 <div className="flex max-w-full min-w-0 flex-wrap items-center gap-ds-8">
-                  {/* Now: the number moves on from the tray, which stays open; the note after it is kept. */}
-                  <DsDropdown>
-                    <DsDropdownTrigger asChild>
-                      <DsButton className={cn("max-w-full min-w-0", !milestone.now && "text-ds-fg-subtle")} disabled={saving}>
-                        <span className="shrink-0 text-ds-fg-subtle">Now</span>
-                        <span className="min-w-0 truncate">{milestone.now ?? "Not set"}</span>
-                      </DsButton>
-                    </DsDropdownTrigger>
-                    <DsDropdownContent align="start">
-                      {milestone.now && <DsDropdownLabel>{milestone.now}</DsDropdownLabel>}
-                      <DsDropdownItem iconLeft={Plus} onSelect={() => onNow(milestone.number, withNowCount(milestone.now, (count ?? 0) + 1))}>
-                        Add one
-                      </DsDropdownItem>
-                      <DsDropdownItem
-                        iconLeft={Minus}
-                        disabled={!count}
-                        onSelect={() => onNow(milestone.number, withNowCount(milestone.now, (count ?? 0) - 1))}
-                      >
-                        Take one away
-                      </DsDropdownItem>
-                      <DsDropdownSeparator />
-                      <DsDropdownItem iconLeft={Pencil} onSelect={() => setEditing(milestone)}>
-                        Edit Now
-                      </DsDropdownItem>
-                    </DsDropdownContent>
-                  </DsDropdown>
+                  {/* Now: the number moves on from the tray, and the note after it is kept. Read-only without a token that writes. */}
+                  {canWrite ? (
+                    <DsDropdown>
+                      <DsDropdownTrigger asChild>{nowChip(milestone, saving)}</DsDropdownTrigger>
+                      <DsDropdownContent align="start">
+                        {milestone.now && <DsDropdownLabel>{milestone.now}</DsDropdownLabel>}
+                        {up !== null && down !== null && (
+                          <>
+                            <DsDropdownItem iconLeft={Plus} onSelect={() => onNow(milestone.number, up)}>
+                              Add one
+                            </DsDropdownItem>
+                            <DsDropdownItem iconLeft={Minus} disabled={down === milestone.now} onSelect={() => onNow(milestone.number, down)}>
+                              Take one away
+                            </DsDropdownItem>
+                            <DsDropdownSeparator />
+                          </>
+                        )}
+                        <DsDropdownItem iconLeft={Pencil} onSelect={() => setEditing(milestone)}>
+                          Edit Now
+                        </DsDropdownItem>
+                      </DsDropdownContent>
+                    </DsDropdown>
+                  ) : (
+                    nowChip(milestone, false, true)
+                  )}
 
                   {milestone.by && (
                     <DsButton iconLeft={CalendarDays} href={milestone.url} target="_blank" rel="noopener noreferrer" aria-label={`Due ${milestone.by}`}>
@@ -178,30 +189,29 @@ export function BrainMilestones({
                     </DsButton>
                   )}
 
-                  <DsDropdown>
-                    <DsDropdownTrigger asChild>
-                      <DsButton disabled={saving} aria-label={`Rank of ${milestone.title}`}>
-                        <span className="text-ds-fg-subtle">Rank</span>
-                        {milestone.rank ?? "–"}
-                      </DsButton>
-                    </DsDropdownTrigger>
-                    <DsDropdownContent align="start">
-                      <DsDropdownItem iconLeft={ArrowUp} disabled={place <= 0} onSelect={() => onMove(milestone.number, "up")}>
-                        Move up
-                      </DsDropdownItem>
-                      <DsDropdownItem iconLeft={ArrowDown} disabled={place >= all.length - 1} onSelect={() => onMove(milestone.number, "down")}>
-                        Move down
-                      </DsDropdownItem>
-                      {project && (
-                        <>
-                          <DsDropdownSeparator />
-                          <DsDropdownItem iconLeft={ArrowUpRight} onSelect={() => window.open(milestone.url, "_blank", "noopener")}>
-                            Open in the brain
-                          </DsDropdownItem>
-                        </>
-                      )}
-                    </DsDropdownContent>
-                  </DsDropdown>
+                  {canWrite ? (
+                    <DsDropdown>
+                      <DsDropdownTrigger asChild>{rankChip(milestone, saving)}</DsDropdownTrigger>
+                      <DsDropdownContent align="start">
+                        <DsDropdownItem iconLeft={ArrowUp} disabled={place <= 0} onSelect={() => onMove(milestone.number, "up")}>
+                          Move up
+                        </DsDropdownItem>
+                        <DsDropdownItem iconLeft={ArrowDown} disabled={place >= all.length - 1} onSelect={() => onMove(milestone.number, "down")}>
+                          Move down
+                        </DsDropdownItem>
+                        {project && (
+                          <>
+                            <DsDropdownSeparator />
+                            <DsDropdownItem iconLeft={ArrowUpRight} onSelect={() => window.open(milestone.url, "_blank", "noopener")}>
+                              Open in the brain
+                            </DsDropdownItem>
+                          </>
+                        )}
+                      </DsDropdownContent>
+                    </DsDropdown>
+                  ) : (
+                    rankChip(milestone, false, true)
+                  )}
                 </div>
               </div>
             </li>
@@ -219,6 +229,33 @@ export function BrainMilestones({
         />
       )}
     </section>
+  );
+}
+
+/** The Now chip. Read-only (the token can't write), it says so on hover and opens nothing. */
+function nowChip(milestone: BrainMilestone, saving: boolean, readOnly = false) {
+  return (
+    <DsButton
+      className={cn("max-w-full min-w-0", !milestone.now && "text-ds-fg-subtle")}
+      disabled={saving}
+      title={readOnly ? "Read-only: GitHub refuses writes unless the token has Issues: read and write" : undefined}
+    >
+      <span className="shrink-0 text-ds-fg-subtle">Now</span>
+      <span className="min-w-0 truncate">{milestone.now ?? "Not set"}</span>
+    </DsButton>
+  );
+}
+
+function rankChip(milestone: BrainMilestone, saving: boolean, readOnly = false) {
+  return (
+    <DsButton
+      disabled={saving}
+      aria-label={`Rank of ${milestone.title}`}
+      title={readOnly ? "Read-only: GitHub refuses writes unless the token has Issues: read and write" : undefined}
+    >
+      <span className="text-ds-fg-subtle">Rank</span>
+      {milestone.rank ?? "–"}
+    </DsButton>
   );
 }
 

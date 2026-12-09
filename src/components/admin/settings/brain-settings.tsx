@@ -57,7 +57,9 @@ export function BrainSection() {
       setToken("");
       setEditing(false);
       dsToast("Brain connected", {
-        description: data.canWrite ? `Home reads ${data.repo}.` : `Home reads ${data.repo}. The token can't write, so Now and Rank stay read-only.`,
+        description: data.canWrite
+          ? `Home reads ${data.repo}.`
+          : `Home reads ${data.repo}, read-only: GitHub refuses writes unless the token has Issues: read and write.`,
       });
     } catch (error) {
       dsToast("Couldn't connect the brain", { description: error instanceof Error ? error.message : undefined });
@@ -111,6 +113,9 @@ export function BrainSection() {
           Changing Now or the order on Home writes that one line back to the milestone.
         </p>
         {state === "rejected" && <p className="text-ds-highlight">{status?.error} Paste a token again.</p>}
+        {state === "connected" && status?.canWrite === false && (
+          <p className="text-ds-highlight">Read-only: GitHub refuses writes unless the token has Issues: read and write. Replace the token to change Now and Rank from Home.</p>
+        )}
       </div>
 
       {showFields && (
@@ -165,7 +170,8 @@ export function BrainSection() {
               <a href={GITHUB_TOKENS_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-ds-fg underline underline-offset-2 hover:opacity-70">
                 fine-grained token <ExternalLink className="size-3" />
               </a>{" "}
-              for that one repo, with <strong className="text-ds-fg">Issues: Read and write</strong> (milestones live there).
+              for that one repo. GitHub refuses writes unless the token has <strong className="text-ds-fg">Issues: read and write</strong> (milestones live
+              there); with read only, Home shows the milestones but can&apos;t change them.
             </li>
             <li>Paste the repo as owner/name and the token here.</li>
           </ol>

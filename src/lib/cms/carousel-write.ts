@@ -25,7 +25,8 @@ export async function checkCarouselWrite(
   if ("error" in pending) return { error: pending.error, status: 400 };
   if (collection !== "posts") return { data: data.data, pendingData: body.pendingData };
 
-  const sent = [data.data, pending.data].filter((d): d is Record<string, unknown> => Boolean(d));
+  // A create stores `data` only: pending data sent with it is never saved, so it can't vouch for anything.
+  const sent = [data.data, existing ? pending.data : undefined].filter((d): d is Record<string, unknown> => Boolean(d));
   const ids = sentSlideMediaIds(sent);
   const found = ids.length ? await getMediaByIds(ids) : [];
   const images = Object.fromEntries(found.map((m) => [m.id, m.mime?.startsWith("image/") ? ("image" as const) : ("other" as const)]));

@@ -60,3 +60,19 @@ test("a slide's picture must be a Library image", () => {
 test("a caption over Instagram's limit is refused", () => {
   assert.ok("error" in parseCarouselFields({ caption: "x".repeat(2201) }));
 });
+
+test("an agent can't approve by hiding it behind pending data", () => {
+  // Create: only data is stored, and it says approved.
+  const create = [{ kind: "carousel", review: "approved", slides: [{ id: "a", headline: "x" }] }];
+  assert.equal(carouselWriteError({ actor: "agent", sent: create, status: "draft", images: {} })?.status, 403);
+  // Edit a draft: its pending data isn't kept apart, so data's approved would be stored.
+  const before = { kind: "carousel", review: "ready" };
+  const edit = [{ review: "approved" }, { review: "ready" }];
+  assert.equal(carouselWriteError({ actor: "agent", before, sent: edit, status: "draft", images: {} })?.status, 403);
+  // And the other way round.
+  assert.equal(carouselWriteError({ actor: "agent", before, sent: [{ review: "ready" }, { review: "approved" }], status: "draft", images: {} })?.status, 403);
+  // An approved carousel: handing it back as ready in pending data only isn't enough.
+  const approved = { kind: "carousel", review: "approved" };
+  assert.equal(carouselWriteError({ actor: "agent", before: approved, sent: [{ caption: "x" }, { review: "ready" }], status: "draft", images: {} })?.status, 403);
+  assert.equal(carouselWriteError({ actor: "agent", before: approved, sent: [{ caption: "x", review: "ready" }, { review: "ready" }], status: "draft", images: {} }), null);
+});

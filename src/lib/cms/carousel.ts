@@ -152,7 +152,8 @@ export function checkCarouselData(
  * it's saved: slides only on a carousel, never published (no slide viewer
  * yet), approved only by the owner, and each picture a Library image.
  * `before` is the stored post's data (with its unpublished changes), `sent`
- * the cleaned data and pending data of the request. Returns the HTTP status
+ * the cleaned data and pending data of the request that can be stored (a
+ * create stores no pending data, so it isn't sent). Returns the HTTP status
  * and what's wrong, or null.
  */
 export function carouselWriteError({
@@ -175,7 +176,10 @@ export function carouselWriteError({
     return sentCarouselFields ? { status: 400, error: 'slides and review are only for a carousel (data.kind: "carousel")' } : null;
   }
   if (status === "published") return { status: 400, error: CAROUSEL_NOT_PUBLISHABLE };
-  if (actor === "agent" && after.review === "approved") {
+  // Which of the sent objects end up stored depends on the post's state (a draft keeps no separate
+  // unpublished changes, for one), so every way they could land is checked: none may be approved.
+  const landings = sent.length ? [...sent.map((d) => [d]), sent] : [[]];
+  if (actor === "agent" && landings.some((parts) => Object.assign({}, before ?? {}, ...parts).review === "approved")) {
     return { status: 403, error: 'Only the owner approves a carousel: set review to "ready" and they will see it' };
   }
   for (const d of sent) {

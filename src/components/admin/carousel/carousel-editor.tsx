@@ -151,7 +151,10 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || res.statusText);
         setEntry(json.data);
-        setDraft(next);
+        // Edits made while the request was out are kept: the saved copy is what was sent, so they stay
+        // unsaved, and only the status this save changed is laid over them.
+        const base = draft;
+        setDraft((current) => (current === base || !current ? next : next.review !== base?.review ? { ...current, review: next.review } : current));
         setSaved(JSON.stringify(next));
         announceSaved();
         onSaved?.(json.data);

@@ -100,7 +100,8 @@ async function drawSlide(s: DsSocial, look: Look, mode: "light" | "dark", slide:
 
   const edge = dsSocialEdge(s);
   const gap = DS_SOCIAL_GAP;
-  const maxText = (W - edge * 2) * 0.82;
+  // As the preview draws it: text on a picture is held to 82% of the room, on a plain colour it has all of it.
+  const maxText = (W - edge * 2) * (picture ? 0.82 : 1);
   const fontFor = (name: keyof typeof DS_SOCIAL_TYPE) => {
     const t = DS_SOCIAL_TYPE[name];
     const heading = t.heading && s.fonts === "two";

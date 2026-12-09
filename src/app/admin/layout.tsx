@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 /**
  * An install with no users needs its setup, even when the browser still holds
  * a session (from a database that was reset, or an account since removed):
- * sessions are signed cookies, so the middleware can't tell they're stale.
+ * sessions are signed cookies, so the proxy can't tell they're stale.
  */
 function useSetupGuard(pathname: string) {
   useEffect(() => {

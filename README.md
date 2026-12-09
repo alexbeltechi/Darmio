@@ -25,8 +25,8 @@ it will change.
 
 ## Feedback
 
-Found a bug, got stuck, or have an idea? Email alexbeltechi@gmail.com.
-Anything goes, a line is enough.
+Found a bug, got stuck, or have an idea? Open an issue on GitHub:
+https://github.com/alexbeltechi/darmio/issues. Anything goes, a line is enough.
 
 ## Licence
 

@@ -1,13 +1,13 @@
 /**
  * Projects: one install, many projects (a portfolio, a club…),
  * each with its own database. Pure: the names
- * and rules the middleware, the admin and the server share.
+ * and rules the proxy, the admin and the server share.
  */
 import { slugify } from "@/lib/slug";
 
 /** The admin's current project, remembered per browser. */
 export const PROJECT_COOKIE = "darmio-project";
-/** The project a request is for: set by the middleware from the cookie, or sent by an agent. */
+/** The project a request is for: set by the proxy from the cookie, or sent by an agent. */
 export const PROJECT_HEADER = "x-darmio-project";
 
 export const PROJECT_NAME_MAX = 60;

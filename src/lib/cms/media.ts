@@ -87,7 +87,8 @@ async function saveFile(
       urlPath = `/uploads/${filename}`;
     }
     
-    const filePath = path.join(dir, filename);
+    // Tracing hint: this write is to public/uploads only, so Next need not trace the whole project.
+    const filePath = path.join(/* turbopackIgnore: true */ dir, filename);
     await fs.writeFile(filePath, buffer);
     
     return {

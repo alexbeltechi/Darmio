@@ -210,6 +210,14 @@ prints. They open it and choose the new password **there**, never in this
 chat; it works once, for an hour. Then remove the pulled `.env.local` if
 it holds another site's keys you don't need.
 
+## Warnings that are expected
+
+`npm install` ends with a few "vulnerabilities" from `npm audit`. That's
+expected: they come from build tools that never run on the live site, and
+they don't stop anything working. Don't act on them. In particular, never
+run `npm audit fix --force`: it upgrades packages past what Darmio is tested
+with and can break the build. Mention it to the person in one line at most.
+
 ## If something goes wrong
 
 Say what failed in one line and what you'll do about it. Common ones: every page "not

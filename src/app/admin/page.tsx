@@ -391,19 +391,20 @@ function HomeProjects() {
                 onClick={() => layout && change({ ...layout, view: "list" })}
               />
             </DsTooltip>
-            <DsButton iconLeft={Plus} onClick={() => setNaming({ id: null, name: "" })}>
-              Group
+            {/* On a phone the two + buttons are only their icon, so the bar stays on one row. */}
+            <DsButton iconLeft={Plus} aria-label="New group" onClick={() => setNaming({ id: null, name: "" })}>
+              <span className="max-sm:sr-only">Group</span>
             </DsButton>
             {/* Like + Post on the posts list; always there, cards or not. */}
-            <DsButton href={NEW_PROJECT_PATH} iconLeft={Plus}>
-              Project
+            <DsButton href={NEW_PROJECT_PATH} iconLeft={Plus} aria-label="New project">
+              <span className="max-sm:sr-only">Project</span>
             </DsButton>
             <AdminMenuButton />
           </div>
         </DsTopBar>
 
       {/* The projects, and beside them the panel about all of them, under the top bar. */}
-      <div className="flex flex-1 gap-ds-20">
+      <div className="flex flex-1 flex-col gap-ds-20 lg:flex-row">
       <div className="flex min-w-0 flex-1 flex-col">
         {list === null || layout === null ? (
           // Loading: the posts list's spinner, in the middle of the page like the empty states.

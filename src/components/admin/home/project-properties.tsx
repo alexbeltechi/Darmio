@@ -2,12 +2,10 @@
 
 import { useState } from "react";
 import {
-  Circle,
   CircleCheck,
   CircleDashed,
   CircleDot,
   CirclePause,
-  Flag,
   Folder,
   Minus,
   Signal,
@@ -19,32 +17,24 @@ import {
 import {
   DsButton,
   DsDatePicker,
-  DsDialog,
-  DsDialogActions,
-  DsDialogCancel,
   DsDropdown,
   DsDropdownContent,
   DsDropdownRadioGroup,
   DsDropdownRadioItem,
   DsDropdownTrigger,
-  DsField,
-  DsInput,
-  DsNumberInput,
-  DsProgress,
 } from "@beltechi/parabola";
 import {
-  PLAN_MILESTONE_MAX,
   PLAN_PRIORITIES,
   PLAN_PRIORITY_LABELS,
   PLAN_STATUSES,
   PLAN_STATUS_LABELS,
-  planProgress,
   type PlannerGroup,
   type PlanPriority,
   type PlanStatus,
   type ProjectPlan,
 } from "@/lib/cms/planner";
 import type { ProjectSummary } from "@/lib/cms/projects";
+import { MilestoneChip, MilestoneDialog } from "./milestone";
 
 export const STATUS_ICONS: Record<PlanStatus, LucideIcon> = {
   planned: CircleDashed,
@@ -62,7 +52,6 @@ const PRIORITY_ICONS: Record<PlanPriority, LucideIcon> = {
 };
 
 const NO_GROUP = "none";
-const COUNT_MAX = 1_000_000_000;
 
 /** `YYYY-MM-DD` as a day in this time zone, and back. */
 const toDate = (day: string) => {
@@ -137,22 +126,9 @@ export function ProjectProperties({
   const plan = project.plan ?? {};
   const status = plan.status ?? "planned";
   const priority = plan.priority ?? "none";
-  const progress = planProgress(plan);
   const set = (change: Partial<ProjectPlan>) => onPlan({ ...plan, ...change });
 
-  const [milestone, setMilestone] = useState<{ text: string; current: number; target: number } | null>(null);
-  const [saving, setSaving] = useState(false);
-  async function saveMilestone() {
-    if (!milestone || saving) return;
-    setSaving(true);
-    await set({
-      milestone: milestone.text.trim() || undefined,
-      current: milestone.target ? milestone.current : undefined,
-      target: milestone.target || undefined,
-    });
-    setSaving(false);
-    setMilestone(null);
-  }
+  const [editing, setEditing] = useState(false);
 
   return (
     <aside aria-label={`${project.name}: properties`} className="hidden w-72 shrink-0 lg:block">
@@ -192,24 +168,7 @@ export function ProjectProperties({
 
         <div className="flex flex-col items-start gap-1">
           <Heading>Milestone</Heading>
-          <DsButton
-            variant="text"
-            iconLeft={plan.milestone ? Flag : Circle}
-            className="h-auto min-h-9 max-w-full justify-start py-2 text-left whitespace-normal"
-            onClick={() => setMilestone({ text: plan.milestone ?? "", current: plan.current ?? 0, target: plan.target ?? 0 })}
-          >
-            {plan.milestone ?? "Add a milestone"}
-          </DsButton>
-          {progress && (
-            <div className="w-full pl-3">
-              <DsProgress
-                value={progress.value}
-                max={progress.max}
-                label={plan.milestone ?? "Milestone"}
-                description={`${plan.current ?? 0} of ${plan.target}`}
-              />
-            </div>
-          )}
+          <MilestoneChip plan={plan} onClick={() => setEditing(true)} className="ml-1 h-9 px-ds-8 text-p" />
         </div>
 
         {groups.length > 0 && (
@@ -227,41 +186,7 @@ export function ProjectProperties({
         )}
       </div>
 
-      <DsDialog open={milestone !== null} onOpenChange={(open) => !open && !saving && setMilestone(null)} title="Milestone">
-        {milestone && (
-          <form
-            className="flex flex-col gap-5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              saveMilestone();
-            }}
-          >
-            <DsField label="Milestone">
-              <DsInput
-                value={milestone.text}
-                onChange={(e) => setMilestone({ ...milestone, text: e.target.value })}
-                maxLength={PLAN_MILESTONE_MAX}
-                placeholder="10 paid seats"
-                autoFocus
-              />
-            </DsField>
-            <DsField label="So far">
-              <DsNumberInput value={milestone.current} onValueChange={(current) => setMilestone({ ...milestone, current })} max={COUNT_MAX} />
-            </DsField>
-            <DsField label="Target">
-              <DsNumberInput value={milestone.target} onValueChange={(target) => setMilestone({ ...milestone, target })} max={COUNT_MAX} />
-            </DsField>
-            <DsDialogActions>
-              <DsButton type="submit" variant="primary" loading={saving}>
-                Save
-              </DsButton>
-              <DsDialogCancel asChild>
-                <DsButton disabled={saving}>Cancel</DsButton>
-              </DsDialogCancel>
-            </DsDialogActions>
-          </form>
-        )}
-      </DsDialog>
+      {editing && <MilestoneDialog plan={plan} open onOpenChange={setEditing} onSave={onPlan} />}
     </aside>
   );
 }

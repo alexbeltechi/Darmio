@@ -2,9 +2,8 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowUpRight, LayoutGrid, List, Loader2, MoreVertical, Pencil, Plus, Settings, Trash2 } from "lucide-react";
+import { ArrowUpRight, ChevronDown, LayoutGrid, List, Loader2, MoreVertical, Pencil, Plus, Settings, Trash2 } from "lucide-react";
 import {
-  DsAccordion,
   DsButton,
   DsDialog,
   DsDialogActions,
@@ -20,7 +19,6 @@ import {
   DsInput,
   DsListRow,
   DsPill,
-  DsProgress,
   DsSearch,
   DsTooltip,
   dsToast,
@@ -33,13 +31,13 @@ import { HOME_PATH, NEW_PROJECT_PATH } from "@/components/admin/home/home-routes
 import { useProjects } from "@/components/admin/home/use-projects";
 import { usePlanner } from "@/components/admin/home/use-planner";
 import { ProjectProperties, STATUS_ICONS } from "@/components/admin/home/project-properties";
+import { MilestoneChip, MilestoneDialog, milestoneText } from "@/components/admin/home/milestone";
 import {
   arrangeProjects,
   moveGroup,
   moveProject,
   PLAN_STATUS_LABELS,
   PLANNER_GROUP_NAME_MAX,
-  planProgress,
   type PlannerGroup,
   type ProjectPlan,
 } from "@/lib/cms/planner";
@@ -48,9 +46,11 @@ import { cn, formatChangedAt } from "@/lib/utils";
 
 /**
  * Home, as a planner opens: every project as a card (or a row, from the
- * switch at the top right): its name with a Published pill when the site
- * shows it, its milestone with how far along it is, when it last changed,
- * and a ⋮ menu. Projects sit in groups that fold away; a project is dragged
+ * switch at the top right): its name, large like a brand's, with a Published
+ * pill when the site shows it, its milestone as a chip with a ring for how
+ * far along it is, when it was last updated, and a ⋮ menu. Projects sit in
+ * groups that fold away (a header row across the page, with + for a new
+ * project in that group); a project is dragged
  * to a new place or into a group, and a group by its title. Picking a
  * project shows its properties beside the cards, with only space between;
  * its name opens it. A search over them, + Group and + Project at the top
@@ -64,6 +64,7 @@ function HomeProjects() {
   const { layout, change } = usePlanner();
   const [selected, setSelected] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null);
   const router = useRouter();
   const search = useSearchParams().get("q") ?? "";
@@ -137,6 +138,12 @@ function HomeProjects() {
         : [...layout.groups, { id: crypto.randomUUID(), name }],
     });
     setNaming(null);
+  }
+
+  /** Fold a group away or open it; it stays that way after a reload. */
+  function fold(group: PlannerGroup) {
+    if (!layout) return;
+    change({ ...layout, groups: layout.groups.map((g) => (g.id === group.id ? { ...g, collapsed: !g.collapsed } : g)) });
   }
 
   function deleteGroup(group: PlannerGroup) {
@@ -253,60 +260,46 @@ function HomeProjects() {
     </DsDropdown>
   );
 
-  /** A project's milestone in a line: the sentence, then where its number stands. */
-  const milestoneLine = (plan: ProjectPlan | undefined) =>
-    [plan?.milestone, plan?.target ? `${plan.current ?? 0} of ${plan.target}` : null].filter(Boolean).join(" · ");
-
-  const card = (project: ProjectSummary, groupId: string | null) => {
-    const progress = planProgress(project.plan);
-    return (
-      <li
-        key={project.slug}
-        {...dragProject(project.slug)}
-        {...dropZone({ groupId, before: project.slug })}
-        onClick={() => setSelected(project.slug)}
-        aria-current={selected === project.slug || undefined}
-        className={cn(
-          "relative flex min-h-44 cursor-default flex-col justify-between gap-ds-40 rounded-ds-lg p-5 transition-colors",
-          selected === project.slug ? "bg-ds-surface" : "bg-ds-surface-subtle hover:bg-ds-surface",
-          drag?.kind === "project" && drag.slug === project.slug && "opacity-40"
-        )}
-      >
-        {/* The name opens the project; the rest of the card picks it, for its properties. */}
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              openProject(project.slug, current);
-            }}
-            className="min-w-0 break-words text-left text-p text-ds-fg underline-offset-4 hover:underline"
-          >
-            {project.name}
-          </button>
-          {project.slug === onSiteSlug && <DsPill>Published</DsPill>}
-        </div>
-        <div className="flex min-w-0 flex-col gap-ds-8">
-          {project.plan?.milestone && <p className="text-p text-ds-fg">{project.plan.milestone}</p>}
-          {progress && (
-            <DsProgress
-              value={progress.value}
-              max={progress.max}
-              label={project.plan?.milestone ?? "Milestone"}
-              description={`${project.plan?.current ?? 0} of ${project.plan?.target}`}
-            />
-          )}
-          <div className="flex min-w-0 items-end justify-between gap-2">
-            <div className="flex min-w-0 flex-col gap-0.5 text-small text-ds-fg-subtle">
-              {project.slug === onSiteSlug && <p className="truncate">{host}</p>}
-              {project.lastChange && <p className="truncate">Changed {formatChangedAt(project.lastChange)}</p>}
-            </div>
-            {menu(project, true)}
+  const card = (project: ProjectSummary, groupId: string | null) => (
+    <li
+      key={project.slug}
+      {...dragProject(project.slug)}
+      {...dropZone({ groupId, before: project.slug })}
+      onClick={() => setSelected(project.slug)}
+      aria-current={selected === project.slug || undefined}
+      className={cn(
+        "relative flex min-h-44 cursor-default flex-col justify-between gap-ds-40 rounded-ds-lg p-5 transition-colors",
+        selected === project.slug ? "bg-ds-surface" : "bg-ds-surface-subtle hover:bg-ds-surface",
+        drag?.kind === "project" && drag.slug === project.slug && "opacity-40"
+      )}
+    >
+      {/* The name, large like a brand's, opens the project; the rest of the card picks it, for its properties. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            openProject(project.slug, current);
+          }}
+          className="min-w-0 break-words text-left text-h3 text-ds-fg underline-offset-4 hover:underline"
+        >
+          {project.name}
+        </button>
+        {project.slug === onSiteSlug && <DsPill>Published</DsPill>}
+      </div>
+      <div className="flex min-w-0 flex-col gap-ds-8">
+        {/* The chip's own padding, pulled back so its ring lines up with the text below. */}
+        <MilestoneChip plan={project.plan} onClick={() => setEditing(project.slug)} className="-ml-ds-8" />
+        <div className="flex min-w-0 items-end justify-between gap-2">
+          <div className="flex min-w-0 flex-col gap-0.5 text-small text-ds-fg-subtle">
+            {project.slug === onSiteSlug && <p className="truncate">{host}</p>}
+            {project.lastChange && <p className="truncate">Last updated {formatChangedAt(project.lastChange)}</p>}
           </div>
+          {menu(project, true)}
         </div>
-      </li>
-    );
-  };
+      </div>
+    </li>
+  );
 
   const row = (project: ProjectSummary, groupId: string | null) => (
     <li
@@ -319,8 +312,8 @@ function HomeProjects() {
         thumbnailIcon={STATUS_ICONS[project.plan?.status ?? "planned"]}
         title={project.name}
         pill={project.slug === onSiteSlug ? <DsPill>Published</DsPill> : undefined}
-        meta={milestoneLine(project.plan) || PLAN_STATUS_LABELS[project.plan?.status ?? "planned"]}
-        detail={project.lastChange ? `Changed ${formatChangedAt(project.lastChange)}` : undefined}
+        meta={milestoneText(project.plan) || PLAN_STATUS_LABELS[project.plan?.status ?? "planned"]}
+        detail={project.lastChange ? `Last updated ${formatChangedAt(project.lastChange)}` : undefined}
         onOpen={() => setSelected(project.slug)}
         selected={selected === project.slug}
         actions={menu(project)}
@@ -400,17 +393,17 @@ function HomeProjects() {
             </DsEmptyState>
           )
         ) : (
-          <div className="flex flex-col gap-ds-40 px-5 pb-5" onClick={(e) => e.target === e.currentTarget && setSelected(null)}>
+          <div className="flex flex-col gap-ds-4 px-5 pb-5" onClick={(e) => e.target === e.currentTarget && setSelected(null)}>
             {sections.map(({ group, items: inSection }) =>
               group === null ? (
                 // Above the groups: projects in none. Dropping here takes a project out of its group.
                 (inSection.length > 0 || drag?.kind === "project") && (
-                  <div key="ungrouped" {...dropZone({ groupId: null })} className="min-h-12">
+                  <div key="ungrouped" {...dropZone({ groupId: null })} className="min-h-12 pb-ds-20">
                     {items(inSection, null)}
                   </div>
                 )
               ) : query && inSection.length === 0 ? null : (
-                <div
+                <section
                   key={group.id}
                   draggable={!query}
                   onDragStart={(e) => {
@@ -419,44 +412,63 @@ function HomeProjects() {
                   }}
                   onDragEnd={() => setDrag(null)}
                   {...dropZone({ groupId: group.id })}
-                  className={cn(drag?.kind === "group" && drag.id === group.id && "opacity-40")}
+                  className={cn("flex flex-col", drag?.kind === "group" && drag.id === group.id && "opacity-40")}
                 >
-                  <DsAccordion
-                    title={
-                      <>
-                        {group.name} <span className="text-ds-fg-subtle">{inSection.length}</span>
-                      </>
-                    }
-                    contentClassName="pt-2"
-                    actions={
-                      <DsDropdown>
-                        <DsDropdownTrigger asChild>
-                          <DsButton variant="text" size="small" iconLeft={MoreVertical} aria-label={`Actions for ${group.name}`} />
-                        </DsDropdownTrigger>
-                        <DsDropdownContent>
-                          <DsDropdownItem iconLeft={Pencil} onSelect={() => setNaming({ id: group.id, name: group.name })}>
-                            Rename
-                          </DsDropdownItem>
-                          <DsDropdownSeparator />
-                          <DsDropdownItem tone="danger" iconLeft={Trash2} onSelect={() => deleteGroup(group)}>
-                            Remove group
-                          </DsDropdownItem>
-                        </DsDropdownContent>
-                      </DsDropdown>
-                    }
-                  >
-                    {inSection.length > 0 ? (
-                      items(inSection, group.id)
-                    ) : (
-                      <p className="py-3 text-small text-ds-fg-subtle">Drag a project here.</p>
-                    )}
-                  </DsAccordion>
-                </div>
+                  {/* One row across the page that lights up under the pointer, as in Linear: the row folds the
+                      group, and its + and ⋮ sit at the right end, centred on it. */}
+                  <div className="flex h-10 items-center gap-ds-4 rounded-ds-control px-ds-8 transition-colors hover:bg-ds-surface-subtle">
+                    <button
+                      type="button"
+                      aria-expanded={!group.collapsed}
+                      onClick={() => fold(group)}
+                      className="flex h-full min-w-0 flex-1 items-center gap-ds-8 text-left text-p text-ds-fg ds-focus"
+                    >
+                      <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-ds-fg-subtle transition-transform", group.collapsed && "-rotate-90")} />
+                      <span className="truncate">{group.name}</span>
+                      <span className="text-ds-fg-subtle">{inSection.length}</span>
+                    </button>
+                    <DsTooltip content="New project here">
+                      <DsButton variant="text" size="small" iconLeft={Plus} aria-label={`New project in ${group.name}`} href={`${NEW_PROJECT_PATH}?group=${group.id}`} />
+                    </DsTooltip>
+                    <DsDropdown>
+                      <DsDropdownTrigger asChild>
+                        <DsButton variant="text" size="small" iconLeft={MoreVertical} aria-label={`Actions for ${group.name}`} />
+                      </DsDropdownTrigger>
+                      <DsDropdownContent>
+                        <DsDropdownItem iconLeft={Pencil} onSelect={() => setNaming({ id: group.id, name: group.name })}>
+                          Rename
+                        </DsDropdownItem>
+                        <DsDropdownSeparator />
+                        <DsDropdownItem tone="danger" iconLeft={Trash2} onSelect={() => deleteGroup(group)}>
+                          Remove group
+                        </DsDropdownItem>
+                      </DsDropdownContent>
+                    </DsDropdown>
+                  </div>
+                  {!group.collapsed && (
+                    <div className="pt-ds-8 pb-ds-20">
+                      {inSection.length > 0 ? (
+                        items(inSection, group.id)
+                      ) : (
+                        <p className="px-ds-8 py-3 text-small text-ds-fg-subtle">Drag a project here.</p>
+                      )}
+                    </div>
+                  )}
+                </section>
               )
             )}
           </div>
         )}
       </div>
+
+      {editing && (
+        <MilestoneDialog
+          plan={projects.find((project) => project.slug === editing)?.plan}
+          open
+          onOpenChange={(open) => !open && setEditing(null)}
+          onSave={(plan) => savePlan(editing, plan)}
+        />
+      )}
 
       {picked && layout && (
         <ProjectProperties

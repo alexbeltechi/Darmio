@@ -69,23 +69,19 @@ export function MilestoneChip({
   const current = plan?.current ?? 0;
   const step = (by: number) => onPlan({ ...plan, current: Math.min(target, Math.max(0, current + by)) });
 
+  // Parabola's default button, as + Group and + Project are: the line, the sentence (cut short, whole in the tray) and the date.
   const chip = (
-    <button
-      type="button"
+    <DsButton
       onClick={(e) => {
         e.stopPropagation();
         if (!plan?.milestone) setEditing(true);
       }}
-      className={cn(
-        "relative z-10 inline-flex min-h-7 max-w-full min-w-0 items-center gap-ds-8 self-start rounded-ds-control border border-ds-border px-ds-8 py-1 text-left text-small ds-focus transition-colors hover:bg-ds-bg data-[state=open]:bg-ds-bg",
-        text ? "text-ds-fg" : "text-ds-fg-subtle",
-        className
-      )}
+      className={cn("relative z-10 max-w-full min-w-0 self-start", !text && "text-ds-fg-subtle", className)}
     >
       <MilestoneLine plan={plan} />
-      <span className="min-w-0">{text || "Add a milestone"}</span>
+      <span className="min-w-0 truncate">{text || "Add a milestone"}</span>
       {plan?.date && <span className="shrink-0 text-ds-fg-subtle">{shortDay(plan.date)}</span>}
-    </button>
+    </DsButton>
   );
 
   return (

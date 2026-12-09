@@ -280,7 +280,8 @@ function HomeProjects() {
       {...dragProject(project.slug)}
       {...dropZone({ groupId, before: project.slug })}
       className={cn(
-        "relative flex min-h-48 flex-col justify-between gap-ds-40 rounded-ds-lg bg-ds-surface-subtle p-5 transition-colors hover:bg-ds-surface",
+        // A quiet hover: the buttons on the card are the stone colour, so the card stays lighter than them.
+        "relative flex min-h-48 flex-col justify-between gap-ds-40 rounded-ds-lg bg-ds-surface-subtle p-5 transition-colors hover:bg-ds-surface/50",
         drag?.kind === "project" && drag.slug === project.slug && "opacity-40"
       )}
     >

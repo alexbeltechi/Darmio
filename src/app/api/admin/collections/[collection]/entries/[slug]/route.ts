@@ -8,6 +8,7 @@ import { deletePageBelongings, pageDeletionPlan } from "@/lib/db/page-cascade";
 import { deletePlannedMedia, mediaDeletionPlan } from "@/lib/cms/entry-media-cascade";
 import { removeCustomPageOf } from "@/lib/cms/custom-page-files";
 import { logActivity } from "@/lib/db/activity";
+import { checkCarouselData } from "@/lib/cms/carousel";
 
 // GET /api/admin/collections/[collection]/entries/[slug] - Get single entry (any status)
 export async function GET(
@@ -65,10 +66,15 @@ export async function PATCH(
       }
     }
 
+    const carousel = checkCarouselData(collection, body.data);
+    if ("error" in carousel) {
+      return NextResponse.json({ error: carousel.error }, { status: 400 });
+    }
+
     const result = await updateEntry(collection, slug, {
       slug: body.slug,
       status: body.status,
-      data: body.data,
+      data: carousel.data,
       publishedAt: body.publishedAt,
       metadata: body.metadata,
       source: body.source,

@@ -48,6 +48,14 @@ Base: /api/admin. Auth: \`Authorization: Bearer $CMS_AGENT_TOKEN\`.
        Show the owner that list and ask; send deleteMedia only with ids they said yes to.
 - GET  /activity?limit=50                               Recent changes
 
+## Carousels
+A carousel is a post of slides, drawn by the theme's Social rules (frame, edge, text on pictures, fonts, signature): never give a slide a font, size or colour. Make the whole draft, then hand it over as ready; the owner approves it.
+- POST /collections/posts/entries  {"status":"draft","data":{"kind":"carousel","title":"...","caption":"...","review":"ready","slides":[{"mediaId":"<Library id>","headline":"...","line":"..."},{"headline":"..."}]}}
+       A slide without mediaId sits on the theme's plain colour. headline is short (up to 200 characters), line optional (up to 300). *stars* around a word say it in the second text colour when the theme is two-tone. At most 20 slides; ids are given to slides that have none.
+       review: draft (still being made), ready (finished, waiting for the owner), approved (the owner said yes; only the owner approves).
+- PATCH /collections/posts/entries/{slug}  {"data":{"slides":[...]}} replaces the slides (send them all, with their ids); {"data":{"review":"ready"}} changes only that.
+- Nothing is posted anywhere from here: an approved carousel's slides are exported as PNG by the owner.
+
 ## Pages
 Pages live at /<slug> and use the same blocks and Markdown as posts. Front matter: title, slug, description, docs (comma-separated doc ids), and the page's format and place:
 - format: text (a title, its line, then the text in a reading column: About, My story, Press kit, FAQ, Work with me), home (the intro; the site adds the latest posts, the pages under each page, the links pages and the newsletter), links (a title and links), or blocks (the default: the page is its blocks, full width)

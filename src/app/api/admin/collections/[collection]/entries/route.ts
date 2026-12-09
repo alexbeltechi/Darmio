@@ -9,7 +9,7 @@ import { handleDatabaseError, isDatabaseError } from "@/lib/api/error-handler";
 import { getActor } from "@/lib/agent/actor";
 import { logActivity } from "@/lib/db/activity";
 import { parsePostFields, summarizePost } from "@/lib/agent/summary";
-import { checkCarouselData } from "@/lib/cms/carousel";
+import { checkCarouselWrite } from "@/lib/cms/carousel-write";
 
 // GET /api/admin/collections/[collection]/entries - List all entries (including drafts)
 //
@@ -109,9 +109,9 @@ export async function POST(
     }
 
     // A carousel's own fields are checked, and slides without an id get one.
-    const carousel = checkCarouselData(collection, body.data);
+    const carousel = await checkCarouselWrite(request, collection, body);
     if ("error" in carousel) {
-      return NextResponse.json({ error: carousel.error }, { status: 400 });
+      return NextResponse.json({ error: carousel.error }, { status: carousel.status });
     }
 
     const actor = getActor(request);

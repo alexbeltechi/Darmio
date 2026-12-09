@@ -15,11 +15,17 @@ export const CAROUSEL_MAX_SLIDES = 20;
 /** The words a slide may carry, so they stay short enough for the frame. */
 export const CAROUSEL_HEADLINE_MAX = 200;
 export const CAROUSEL_LINE_MAX = 300;
+/** A caption's limit: Instagram's own. */
+export const CAROUSEL_CAPTION_MAX = 2200;
+
+/** Why a carousel can't go live yet, said wherever publishing is refused. */
+export const CAROUSEL_NOT_PUBLISHABLE =
+  "A carousel can't be published yet: the site has no slide viewer. Approve it and export its PNG slides instead.";
 
 /** How each state reads in the admin. */
 export const CAROUSEL_REVIEW_LABELS: Record<CarouselReview, string> = {
   draft: "Draft",
-  ready: "Ready for you",
+  ready: "Ready",
   approved: "Approved",
 };
 
@@ -40,16 +46,18 @@ export function newCarouselData(): CarouselData {
 /** A stored carousel's own fields, cleaned for the editor: anything missing is filled in. */
 export function readCarousel(data: Record<string, unknown>): CarouselData {
   const slides = Array.isArray(data.slides) ? data.slides : [];
-  return {
-    kind: "carousel",
-    slides: slides
+  const read: CarouselSlide[] = slides
       .filter((s): s is Record<string, unknown> => Boolean(s) && typeof s === "object")
       .map((s) => ({
         id: typeof s.id === "string" && s.id ? s.id : crypto.randomUUID(),
         mediaId: typeof s.mediaId === "string" && s.mediaId ? s.mediaId : undefined,
         headline: typeof s.headline === "string" ? s.headline : "",
         line: typeof s.line === "string" ? s.line : "",
-      })),
+      }));
+  return {
+    kind: "carousel",
+    // Never empty: a carousel stored without slides opens on one blank slide.
+    slides: read.length ? read : [newCarouselSlide()],
     caption: typeof data.caption === "string" ? data.caption : "",
     review: (CAROUSEL_REVIEWS as readonly string[]).includes(data.review as string) ? (data.review as CarouselReview) : "draft",
   };
@@ -70,6 +78,7 @@ export function parseCarouselFields(
 
   if ("slides" in data) {
     if (!Array.isArray(data.slides)) return { error: "slides must be a list" };
+    if (data.slides.length === 0) return { error: "A carousel needs at least one slide" };
     if (data.slides.length > CAROUSEL_MAX_SLIDES) return { error: `A carousel has at most ${CAROUSEL_MAX_SLIDES} slides` };
     const slides: CarouselSlide[] = [];
     for (const [i, raw] of data.slides.entries()) {
@@ -97,6 +106,7 @@ export function parseCarouselFields(
   if ("caption" in data) {
     if (data.caption !== null && typeof data.caption !== "string") return { error: "caption must be text" };
     fields.caption = String(data.caption ?? "");
+    if (fields.caption.length > CAROUSEL_CAPTION_MAX) return { error: `caption is over ${CAROUSEL_CAPTION_MAX} characters` };
   }
 
   if ("review" in data) {
@@ -124,13 +134,66 @@ const CAROUSEL_KEYS = ["kind", "slides", "caption", "review"] as const;
 export function checkCarouselData(
   collection: string,
   data: unknown,
+  /** The post is a carousel already, so a caption alone is a carousel's caption. */
+  carousel = false,
 ): { data: Record<string, unknown> | undefined } | { error: string } {
   if (!data || typeof data !== "object" || Array.isArray(data)) return { data: data as undefined };
   const d = data as Record<string, unknown>;
-  const touches = collection === "posts" && (d.kind === "carousel" || "slides" in d || "review" in d);
+  const touches = collection === "posts" && (d.kind === "carousel" || "slides" in d || "review" in d || (carousel && "caption" in d));
   if (!touches) return { data: d };
   const picked = Object.fromEntries(CAROUSEL_KEYS.filter((k) => k in d).map((k) => [k, d[k]]));
   const parsed = parseCarouselFields(picked);
   if ("error" in parsed) return parsed;
   return { data: { ...d, ...parsed.fields } };
+}
+
+/**
+ * What a write to a post would leave, checked for a carousel's rules before
+ * it's saved: slides only on a carousel, never published (no slide viewer
+ * yet), approved only by the owner, and each picture a Library image.
+ * `before` is the stored post's data (with its unpublished changes), `sent`
+ * the cleaned data and pending data of the request. Returns the HTTP status
+ * and what's wrong, or null.
+ */
+export function carouselWriteError({
+  actor,
+  before,
+  sent,
+  status,
+  images,
+}: {
+  actor: "agent" | "user";
+  before?: Record<string, unknown>;
+  sent: Record<string, unknown>[];
+  status: string | undefined;
+  /** The Library's kind for each picture id sent: "image", another kind, or missing (undefined). */
+  images: Record<string, "image" | "other" | undefined>;
+}): { status: number; error: string } | null {
+  const after = Object.assign({}, before ?? {}, ...sent) as Record<string, unknown>;
+  const sentCarouselFields = sent.some((d) => "slides" in d || "review" in d);
+  if (!isCarousel(after)) {
+    return sentCarouselFields ? { status: 400, error: 'slides and review are only for a carousel (data.kind: "carousel")' } : null;
+  }
+  if (status === "published") return { status: 400, error: CAROUSEL_NOT_PUBLISHABLE };
+  if (actor === "agent" && after.review === "approved") {
+    return { status: 403, error: 'Only the owner approves a carousel: set review to "ready" and they will see it' };
+  }
+  for (const d of sent) {
+    for (const [i, slide] of (Array.isArray(d.slides) ? (d.slides as CarouselSlide[]) : []).entries()) {
+      if (!slide.mediaId) continue;
+      const kind = images[slide.mediaId];
+      if (!kind) return { status: 400, error: `slides[${i}].mediaId "${slide.mediaId}" isn't in the Library` };
+      if (kind !== "image") return { status: 400, error: `slides[${i}].mediaId "${slide.mediaId}" isn't a picture` };
+    }
+  }
+  return null;
+}
+
+/** The picture ids a request's slides name, to look up in the Library before `carouselWriteError`. */
+export function sentSlideMediaIds(sent: Record<string, unknown>[]): string[] {
+  return [
+    ...new Set(
+      sent.flatMap((d) => (Array.isArray(d.slides) ? (d.slides as CarouselSlide[]).map((s) => s.mediaId) : [])).filter((id): id is string => Boolean(id)),
+    ),
+  ];
 }

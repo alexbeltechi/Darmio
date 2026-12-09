@@ -52,7 +52,9 @@ Base: /api/admin. Auth: \`Authorization: Bearer $CMS_AGENT_TOKEN\`.
 A carousel is a post of slides, drawn by the theme's Social rules (frame, edge, text on pictures, fonts, signature): never give a slide a font, size or colour. Make the whole draft, then hand it over as ready; the owner approves it.
 - POST /collections/posts/entries  {"status":"draft","data":{"kind":"carousel","title":"...","caption":"...","review":"ready","slides":[{"mediaId":"<Library id>","headline":"...","line":"..."},{"headline":"..."}]}}
        A slide without mediaId sits on the theme's plain colour. headline is short (up to 200 characters), line optional (up to 300). *stars* around a word say it in the second text colour when the theme is two-tone. At most 20 slides; ids are given to slides that have none.
-       review: draft (still being made), ready (finished, waiting for the owner), approved (the owner said yes; only the owner approves).
+       Every mediaId must be a picture in the Library. caption is up to 2,200 characters. A carousel has at least one slide.
+       review: draft (still being made), ready (finished, waiting for the owner), approved (the owner said yes). Only the owner approves: an agent setting approved, or changing an approved carousel without setting review back to ready, gets 403.
+       A carousel can't be published yet (the site has no slide viewer): status "published" and /publish are refused for it.
 - PATCH /collections/posts/entries/{slug}  {"data":{"slides":[...]}} replaces the slides (send them all, with their ids); {"data":{"review":"ready"}} changes only that.
 - Nothing is posted anywhere from here: an approved carousel's slides are exported as PNG by the owner.
 

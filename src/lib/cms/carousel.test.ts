@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkCarouselData, parseCarouselFields, readCarousel } from "./carousel";
+import { carouselWriteError, checkCarouselData, parseCarouselFields, readCarousel } from "./carousel";
 
 test("a carousel's slides get ids and keep their words", () => {
   const out = parseCarouselFields({ kind: "carousel", slides: [{ headline: "One", mediaId: "m1" }, { headline: "Two", line: "under" }] });
@@ -27,4 +27,36 @@ test("a stored carousel reads with what's missing filled in", () => {
   assert.equal(c.review, "draft");
   assert.equal(c.caption, "");
   assert.equal(c.slides[0].headline, "Hi");
+});
+
+test("a carousel needs at least one slide, and a stored empty one opens on a blank slide", () => {
+  assert.deepEqual(parseCarouselFields({ slides: [] }), { error: "A carousel needs at least one slide" });
+  assert.equal(readCarousel({ kind: "carousel", slides: [] }).slides.length, 1);
+});
+
+test("an agent can't approve a carousel; the owner can", () => {
+  const sent = [{ kind: "carousel", review: "approved", slides: [{ id: "a", headline: "Hi" }] }];
+  assert.equal(carouselWriteError({ actor: "agent", sent, status: "draft", images: {} })?.status, 403);
+  assert.equal(carouselWriteError({ actor: "user", sent, status: "draft", images: {} }), null);
+  // Nor change one the owner already approved, unless it hands it back as ready.
+  const before = { kind: "carousel", review: "approved" };
+  assert.equal(carouselWriteError({ actor: "agent", before, sent: [{ caption: "x" }], status: "draft", images: {} })?.status, 403);
+  assert.equal(carouselWriteError({ actor: "agent", before, sent: [{ review: "ready" }], status: "draft", images: {} }), null);
+});
+
+test("a carousel isn't published, and slides belong only to a carousel", () => {
+  assert.equal(carouselWriteError({ actor: "user", sent: [{ kind: "carousel" }], status: "published", images: {} })?.status, 400);
+  assert.equal(carouselWriteError({ actor: "user", before: { title: "An article" }, sent: [{ slides: [] }], status: "draft", images: {} })?.status, 400);
+  assert.equal(carouselWriteError({ actor: "user", before: { title: "An article" }, sent: [{ title: "x" }], status: "published", images: {} }), null);
+});
+
+test("a slide's picture must be a Library image", () => {
+  const sent = [{ kind: "carousel", slides: [{ id: "a", headline: "", mediaId: "m1" }] }];
+  assert.match(carouselWriteError({ actor: "user", sent, status: "draft", images: {} })?.error ?? "", /isn't in the Library/);
+  assert.match(carouselWriteError({ actor: "user", sent, status: "draft", images: { m1: "other" } })?.error ?? "", /isn't a picture/);
+  assert.equal(carouselWriteError({ actor: "user", sent, status: "draft", images: { m1: "image" } }), null);
+});
+
+test("a caption over Instagram's limit is refused", () => {
+  assert.ok("error" in parseCarouselFields({ caption: "x".repeat(2201) }));
 });

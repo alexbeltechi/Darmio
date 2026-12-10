@@ -172,7 +172,8 @@ export function parseNow(value: unknown): string {
  * never turns 1,000 into 2,000.
  */
 export function nowCount(now: string | null): number | null {
-  const match = now?.match(/^\s*(\d+)(?![,.'’\u2009\u202f]\d)(?!\S*[-/:])/);
+  // The whole run of digits or nothing: a following digit forbids backtracking into "12.5" or "1,234".
+  const match = now?.match(/^\s*(\d+)(?!\d|[,.'’\u2009\u202f]\d)(?!\S*[-/:])/);
   return match ? Number(match[1]) : null;
 }
 

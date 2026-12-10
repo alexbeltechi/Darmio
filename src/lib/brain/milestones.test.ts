@@ -125,6 +125,11 @@ describe("Now", () => {
       assert.equal(stepNow(now, 1), null, now);
     }
     assert.equal(stepNow("3, then more", 1), "4, then more");
+    // Multi-digit: the whole number or none of it, never a part.
+    assert.equal(stepNow("12.5 hours", 1), null);
+    assert.equal(stepNow("1,234 paid", 1), null);
+    assert.equal(stepNow("10 paid", 1), "11 paid");
+    assert.equal(stepNow("10 paid", -1), "9 paid");
   });
 
   it("takes one line of text", () => {

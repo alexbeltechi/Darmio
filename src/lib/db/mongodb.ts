@@ -184,6 +184,8 @@ export const Collections = {
   PROJECTS: "projects",
   /** In the hub only: how Home lays the projects out. */
   PLANNER: "planner",
+  /** In the hub only: the brain the planner reads (repo and encrypted token), the whole install's. */
+  BRAIN: "brain",
 } as const;
 
 /**

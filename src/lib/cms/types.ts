@@ -186,6 +186,16 @@ export interface CarouselData {
   /** The text that goes with the post on a channel. */
   caption?: string;
   review: CarouselReview;
+  /** The owner's last answer when sending it back (Change or No on Home): the words, which, and when. Only the owner writes it. */
+  reviewNote?: CarouselReviewNote;
+}
+
+export interface CarouselReviewNote {
+  text: string;
+  /** "change": make these changes; "no": not this one. */
+  kind: "change" | "no";
+  /** ISO date the owner wrote it. */
+  at: string;
 }
 
 export interface PostEntry extends EntryBase<PostData> {

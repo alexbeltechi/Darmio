@@ -17,6 +17,8 @@ export const CAROUSEL_HEADLINE_MAX = 200;
 export const CAROUSEL_LINE_MAX = 300;
 /** A caption's limit: Instagram's own. */
 export const CAROUSEL_CAPTION_MAX = 2200;
+/** The owner's note when sending a carousel back. */
+export const CAROUSEL_REVIEW_NOTE_MAX = 1000;
 
 /** Why a carousel can't go live, said wherever publishing it is refused. */
 export const CAROUSEL_NOT_APPROVED =
@@ -65,6 +67,7 @@ export function readCarousel(data: Record<string, unknown>): CarouselData {
     slides: read.length ? read : [newCarouselSlide()],
     caption: typeof data.caption === "string" ? data.caption : "",
     review: (CAROUSEL_REVIEWS as readonly string[]).includes(data.review as string) ? (data.review as CarouselReview) : "draft",
+    ...(parseCarouselFields({ reviewNote: data.reviewNote }) as { fields: Partial<CarouselData> }).fields,
   };
 }
 
@@ -121,6 +124,16 @@ export function parseCarouselFields(
     fields.review = data.review as CarouselReview;
   }
 
+  if ("reviewNote" in data) {
+    const n = data.reviewNote as Record<string, unknown> | null;
+    if (!n || typeof n !== "object" || Array.isArray(n)) return { error: "reviewNote must be an object: { text, kind, at }" };
+    if (typeof n.text !== "string" || !n.text.trim()) return { error: "reviewNote.text must be text" };
+    if (n.text.length > CAROUSEL_REVIEW_NOTE_MAX) return { error: `reviewNote.text is over ${CAROUSEL_REVIEW_NOTE_MAX} characters` };
+    if (n.kind !== "change" && n.kind !== "no") return { error: 'reviewNote.kind must be "change" or "no"' };
+    if (typeof n.at !== "string" || Number.isNaN(Date.parse(n.at))) return { error: "reviewNote.at must be a date" };
+    fields.reviewNote = { text: n.text.trim(), kind: n.kind, at: n.at };
+  }
+
   return { fields };
 }
 
@@ -129,7 +142,7 @@ export function carouselMediaIds(data: Pick<CarouselData, "slides">): string[] {
   return [...new Set(data.slides.map((s) => s.mediaId).filter((id): id is string => Boolean(id)))];
 }
 
-const CAROUSEL_KEYS = ["kind", "slides", "caption", "review"] as const;
+const CAROUSEL_KEYS = ["kind", "slides", "caption", "review", "reviewNote"] as const;
 
 /**
  * For the posts API: a post's `data` as sent, with a carousel's fields
@@ -144,7 +157,7 @@ export function checkCarouselData(
 ): { data: Record<string, unknown> | undefined } | { error: string } {
   if (!data || typeof data !== "object" || Array.isArray(data)) return { data: data as undefined };
   const d = data as Record<string, unknown>;
-  const touches = collection === "posts" && (d.kind === "carousel" || "slides" in d || "review" in d || (carousel && "caption" in d));
+  const touches = collection === "posts" && (d.kind === "carousel" || "slides" in d || "review" in d || "reviewNote" in d || (carousel && "caption" in d));
   if (!touches) return { data: d };
   const picked = Object.fromEntries(CAROUSEL_KEYS.filter((k) => k in d).map((k) => [k, d[k]]));
   const parsed = parseCarouselFields(picked);
@@ -183,7 +196,10 @@ export function carouselWriteError({
   images: Record<string, "image" | "other" | undefined>;
 }): { status: number; error: string } | null {
   const after = Object.assign({}, before ?? {}, ...sent) as Record<string, unknown>;
-  const sentCarouselFields = sent.some((d) => "slides" in d || "review" in d);
+  const sentCarouselFields = sent.some((d) => "slides" in d || "review" in d || "reviewNote" in d);
+  if (actor === "agent" && sent.some((d) => "reviewNote" in d)) {
+    return { status: 403, error: "reviewNote is the owner's answer: agents read it and never write it. Make the change it asks for and set review to \"ready\" again" };
+  }
   if (!isCarousel(after)) {
     return sentCarouselFields ? { status: 400, error: 'slides and review are only for a carousel (data.kind: "carousel")' } : null;
   }

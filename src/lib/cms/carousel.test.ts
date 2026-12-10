@@ -110,3 +110,12 @@ test("an approved live carousel can't be changed by an agent behind pending chan
   // The owner may.
   assert.equal(carouselWriteError({ actor: "user", before, live, toLive: { caption: "x" }, sent: [{ caption: "x" }], images: {} }), null);
 });
+
+test("reviewNote: the owner writes it, an agent is refused", () => {
+  const note = { text: "Shorter first line", kind: "change", at: "2026-12-10T00:00:00.000Z" };
+  assert.deepEqual(parseCarouselFields({ reviewNote: note }), { fields: { reviewNote: note } });
+  assert.ok("error" in parseCarouselFields({ reviewNote: { text: "", kind: "no", at: note.at } }));
+  const base = { kind: "carousel", slides: [{ id: "a", headline: "x" }], review: "ready" };
+  assert.equal(carouselWriteError({ actor: "agent", before: base, sent: [{ reviewNote: note }], images: {} })?.status, 403);
+  assert.equal(carouselWriteError({ actor: "user", before: base, sent: [{ reviewNote: note }], images: {} }), null);
+});

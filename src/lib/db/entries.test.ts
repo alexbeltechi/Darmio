@@ -11,6 +11,11 @@ describe("entrySort", () => {
     assert.deepEqual(Object.keys(entrySort("createdAt", "asc")), ["createdAt", "_id"]);
     assert.deepEqual(Object.keys(entrySort(undefined, undefined)), ["createdAt", "_id"]);
   });
+  it("keeps every top-level entry field at the top level", () => {
+    for (const field of ["id", "visibility", "scheduledAt", "authorId", "schemaVersion"]) {
+      assert.deepEqual(Object.keys(entrySort(field, "asc")), [field, "_id"]);
+    }
+  });
   it("ends on _id in the same direction, so rows that tie page in a fixed order", () => {
     assert.deepEqual(entrySort("date", "desc"), { "data.date": -1, _id: -1 });
     assert.deepEqual(entrySort("date", "asc"), { "data.date": 1, _id: 1 });

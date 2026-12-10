@@ -37,7 +37,13 @@ async function saveDoc(collection: string, slug: string, entry: Entry) {
 }
 
 /** Fields an entry stores at its top level; any other sort field (the schema's `date`) lives in `data`. */
-const ENTRY_OWN_FIELDS = new Set(["collection", "slug", "status", "createdAt", "updatedAt", "publishedAt"]);
+// Every key of EntryBase but the two data bags: the record type fails to compile when a field is added and missed here.
+const ENTRY_OWN_KEYS: Record<Exclude<keyof Entry, "data" | "pendingData">, true> = {
+  id: true, schemaVersion: true, collection: true, slug: true, previousSlugs: true, status: true, visibility: true,
+  createdAt: true, updatedAt: true, publishedAt: true, scheduledAt: true, authorId: true, contributors: true,
+  seo: true, source: true, metadata: true, external: true,
+};
+const ENTRY_OWN_FIELDS = new Set<string>(Object.keys(ENTRY_OWN_KEYS));
 
 /**
  * A stable sort for paging: the field where the entry really keeps it, then `_id`,

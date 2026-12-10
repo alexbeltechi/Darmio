@@ -1,6 +1,6 @@
-import { File, FileText, Image, Settings, Tag, type LucideIcon } from "lucide-react";
+import { Brain, File, FileText, Image, Settings, Tag, type LucideIcon } from "lucide-react";
 
-export type AdminNavKey = "posts" | "pages" | "categories" | "library" | "settings";
+export type AdminNavKey = "posts" | "pages" | "categories" | "library" | "brain" | "settings";
 
 export type AdminNavItem = {
   key: AdminNavKey;
@@ -17,6 +17,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   // Images, video and documents (agent-made ones included).
   // An image for its icon, though it holds documents too: it reads as the pictures.
   { key: "library", href: "/admin/library", label: "Library", icon: Image },
+  { key: "brain", href: "/admin/brain", label: "Brain", icon: Brain },
   { key: "settings", href: "/admin/settings", label: "Settings", icon: Settings },
 ];
 

@@ -187,7 +187,7 @@ export interface CarouselData {
   caption?: string;
   review: CarouselReview;
   /** The owner's last answer when sending it back (Change or No on Home): the words, which, and when. Only the owner writes it. */
-  reviewNote?: CarouselReviewNote;
+  reviewNote?: CarouselReviewNote | null;
 }
 
 export interface CarouselReviewNote {

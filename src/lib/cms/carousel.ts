@@ -7,7 +7,7 @@
  * in types.ts and rejected with the allowed values, never cast.
  */
 
-import { CAROUSEL_REVIEWS, type CarouselData, type CarouselReview, type CarouselSlide } from "./types";
+import { CAROUSEL_REVIEWS, type CarouselReviewNote, type CarouselData, type CarouselReview, type CarouselSlide } from "./types";
 
 /** At most this many slides: Instagram's own limit for a carousel. */
 export const CAROUSEL_MAX_SLIDES = 20;
@@ -50,6 +50,15 @@ export function newCarouselData(): CarouselData {
   return { kind: "carousel", slides: [newCarouselSlide()], caption: "", review: "draft" };
 }
 
+/** A stored carousel's review note, or undefined when there is none or it isn't well formed. */
+export function readReviewNote(data: Record<string, unknown>): CarouselReviewNote | undefined {
+  const n = data.reviewNote;
+  if (!n || typeof n !== "object" || Array.isArray(n)) return undefined;
+  const { text, kind, at } = n as Record<string, unknown>;
+  if (typeof text !== "string" || !text.trim() || (kind !== "change" && kind !== "no") || typeof at !== "string") return undefined;
+  return { text, kind, at };
+}
+
 /** A stored carousel's own fields, cleaned for the editor: anything missing is filled in. */
 export function readCarousel(data: Record<string, unknown>): CarouselData {
   const slides = Array.isArray(data.slides) ? data.slides : [];
@@ -67,7 +76,7 @@ export function readCarousel(data: Record<string, unknown>): CarouselData {
     slides: read.length ? read : [newCarouselSlide()],
     caption: typeof data.caption === "string" ? data.caption : "",
     review: (CAROUSEL_REVIEWS as readonly string[]).includes(data.review as string) ? (data.review as CarouselReview) : "draft",
-    ...(parseCarouselFields({ reviewNote: data.reviewNote }) as { fields: Partial<CarouselData> }).fields,
+    ...(readReviewNote(data) ? { reviewNote: readReviewNote(data) } : {}),
   };
 }
 
@@ -124,7 +133,10 @@ export function parseCarouselFields(
     fields.review = data.review as CarouselReview;
   }
 
-  if ("reviewNote" in data) {
+  if ("reviewNote" in data && data.reviewNote === null) {
+    // The owner clears it (on approving); an agent sending anything but the stored note is refused where it's written.
+    fields.reviewNote = null;
+  } else if ("reviewNote" in data) {
     const n = data.reviewNote as Record<string, unknown> | null;
     if (!n || typeof n !== "object" || Array.isArray(n)) return { error: "reviewNote must be an object: { text, kind, at }" };
     if (typeof n.text !== "string" || !n.text.trim()) return { error: "reviewNote.text must be text" };

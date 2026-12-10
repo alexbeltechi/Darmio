@@ -51,7 +51,7 @@ export function ReadyForYou() {
     void load();
   }, [load]);
 
-  const answer = async (slug: string, data: Record<string, unknown>, done: string) => {
+  const answer = async (slug: string, data: Record<string, unknown>, done: string, live = false) => {
     setBusy(slug);
     try {
       const res = await fetch(`/api/admin/collections/posts/entries/${slug}`, {
@@ -62,7 +62,8 @@ export function ReadyForYou() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || res.statusText);
-      dsToast.success(done);
+      if (live) dsToast.success(done, { action: { label: "Open the post", onClick: () => (window.location.href = `/admin/posts/${slug}`) } });
+      else dsToast.success(done);
       setAsking(null);
       await load();
     } catch (error) {
@@ -81,28 +82,28 @@ export function ReadyForYou() {
   };
 
   return (
-    <section aria-label="Ready for you" className="flex flex-col gap-2 px-5 pb-6">
-      <div className="flex items-center gap-2">
+    <section aria-label="Ready for you" className="flex flex-col gap-ds-8 px-ds-20 pb-ds-20">
+      <div className="flex items-center gap-ds-8">
         <h2 className="text-p text-ds-fg">Ready for you</h2>
         <DsPill variant="highlight">{items.length}</DsPill>
       </div>
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-ds-8">
         {items.map(({ entry, data, carousel }) => {
           const first = carousel.slides[0];
           const picture = first?.mediaId && media[first.mediaId] ? largestImageUrl(media[first.mediaId]) : undefined;
           const title = String(data.title || "Untitled carousel");
           const working = busy === entry.slug;
           return (
-            <li key={entry.id} className="flex flex-col gap-3 rounded-ds-control border border-ds-border p-3 sm:flex-row sm:items-center">
-              <div className="flex min-w-0 flex-1 items-center gap-3">
+            <li key={entry.id} className="flex flex-col gap-ds-16 rounded-ds-control border border-ds-border p-ds-16 sm:flex-row sm:items-center">
+              <div className="flex min-w-0 flex-1 items-center gap-ds-16">
                 <a href={`/admin/posts/${entry.slug}`} className="block size-16 shrink-0 overflow-hidden rounded-ds-control bg-ds-surface ds-focus" aria-label={`Open ${title}`}>
                   {picture ? (
                     <img src={picture} alt="" className="size-full object-cover" />
                   ) : (
-                    <span className="line-clamp-4 block p-1 text-caption text-ds-fg-muted">{first?.headline}</span>
+                    <span className="line-clamp-4 block p-ds-4 text-caption text-ds-fg-muted">{first?.headline}</span>
                   )}
                 </a>
-                <div className="flex min-w-0 flex-col gap-1">
+                <div className="flex min-w-0 flex-col gap-ds-4">
                   <a href={`/admin/posts/${entry.slug}`} className="truncate text-p text-ds-fg ds-focus">
                     {title}
                   </a>
@@ -111,8 +112,12 @@ export function ReadyForYou() {
                   </p>
                 </div>
               </div>
-              <div className="flex gap-2">
-                <DsButton variant="primary" loading={working} disabled={busy !== null} onClick={() => answer(entry.slug, { review: "approved" }, "Approved")}>
+              <div className="flex gap-ds-8">
+                <DsButton variant="primary" loading={working} disabled={busy !== null} onClick={() =>
+                    entry.status === "published" && entry.pendingData
+                      ? answer(entry.slug, { review: "approved", reviewNote: null }, "Approved. Publish the changes to put them live", true)
+                      : answer(entry.slug, { review: "approved", reviewNote: null }, "Approved")
+                  }>
                   Yes
                 </DsButton>
                 <DsButton disabled={busy !== null} onClick={() => setAsking({ slug: entry.slug, kind: "change", text: "" })}>
@@ -130,7 +135,7 @@ export function ReadyForYou() {
       <DsDialog open={asking !== null} onOpenChange={(open) => !open && busy === null && setAsking(null)} title={asking?.kind === "no" ? "Why not?" : "What should change?"}>
         {asking && (
           <form
-            className="flex flex-col gap-5"
+            className="flex flex-col gap-ds-20"
             onSubmit={(e) => {
               e.preventDefault();
               sendBack();

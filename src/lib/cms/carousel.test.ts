@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { carouselMayGoLive, showableCarousel, carouselWriteError, checkCarouselData, parseCarouselFields, readCarousel } from "./carousel";
+import { carouselMayGoLive, showableCarousel, carouselWriteError, checkCarouselData, parseCarouselFields, readCarousel, readReviewNote } from "./carousel";
 
 test("a carousel's slides get ids and keep their words", () => {
   const out = parseCarouselFields({ kind: "carousel", slides: [{ headline: "One", mediaId: "m1" }, { headline: "Two", line: "under" }] });
@@ -118,4 +118,14 @@ test("reviewNote: the owner writes it, an agent is refused", () => {
   const base = { kind: "carousel", slides: [{ id: "a", headline: "x" }], review: "ready" };
   assert.equal(carouselWriteError({ actor: "agent", before: base, sent: [{ reviewNote: note }], images: {} })?.status, 403);
   assert.equal(carouselWriteError({ actor: "user", before: base, sent: [{ reviewNote: note }], images: {} }), null);
+});
+
+test("reviewNote: null clears it (owner), an agent may hand back the same note", () => {
+  assert.deepEqual(parseCarouselFields({ reviewNote: null }), { fields: { reviewNote: null } });
+  const note = { text: "Shorter", kind: "change", at: "2026-12-10T00:00:00.000Z" };
+  assert.deepEqual(readReviewNote({ reviewNote: note }), note);
+  assert.equal(readReviewNote({ reviewNote: null }), undefined);
+  assert.equal(readCarousel({ kind: "carousel", slides: [], reviewNote: note }).reviewNote?.text, "Shorter");
+  const base = { kind: "carousel", slides: [{ id: "a", headline: "x" }], review: "ready" };
+  assert.equal(carouselWriteError({ actor: "agent", before: base, sent: [{ reviewNote: null }], images: {} })?.status, 403);
 });

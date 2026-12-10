@@ -230,7 +230,7 @@ export async function updateEntry(
   let mergedData = existing.data as Record<string, unknown>;
   let pendingData = existing.pendingData as Record<string, unknown> | undefined;
   if (staging) {
-    pendingData = { ...existing.data, ...pendingData, ...fields.data };
+    pendingData = withoutNullNote({ ...existing.data, ...pendingData, ...fields.data });
     // Edited back to exactly what's live: nothing left to publish.
     if (JSON.stringify({ ...existing.data, ...pendingData }) === JSON.stringify(existing.data)) pendingData = undefined;
   } else {
@@ -240,6 +240,9 @@ export async function updateEntry(
     }
     if (fields.data) mergedData = { ...mergedData, ...fields.data };
   }
+  // The owner clears a carousel's review note with null: the key goes, it isn't stored as null.
+  mergedData = withoutNullNote(mergedData);
+  if (pendingData) pendingData = withoutNullNote(pendingData);
   if (pendingUpdate === null) pendingData = undefined;
   else if (pendingUpdate && pendingData) pendingData = { ...pendingData, ...pendingUpdate };
 
@@ -355,3 +358,10 @@ export async function getPublishedEntries(
   });
 }
 
+
+function withoutNullNote(d: Record<string, unknown>): Record<string, unknown> {
+  if (!("reviewNote" in d) || d.reviewNote !== null) return d;
+  const rest = { ...d };
+  delete rest.reviewNote;
+  return rest;
+}

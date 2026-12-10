@@ -46,6 +46,8 @@ Base: /api/admin. Auth: \`Authorization: Bearer $CMS_AGENT_TOKEN\`.
 - DELETE /collections/posts/entries/{slug}               Delete a post; its media stays unless listed in {"deleteMedia":[ids]}.
        ?dryRun=1 first: "media" is what only this post uses, "keptMedia" what others also use (never deleted).
        Show the owner that list and ask; send deleteMedia only with ids they said yes to.
+- PATCH /collections/posts/entries/{slug} {"siteVisibility":"project"|"public"|"private"}   Whether the public site shows this post, live at once. "project" (the default, and what no value means) follows its project; "public" shows it even when its project is private, on its own, with no project name or link; "private" hides it even when the project is public. Also accepted when creating (POST /collections/posts/entries). Read it back on the entry (absent means "project"). Change it only when the owner says so. (The entry's older "visibility" field says nothing; use siteVisibility.)
+- PATCH /projects/{slug} {"visibility":"public"|"private"}   Whether the site shows the whole project (new projects are private). Only when the owner asks.
 - GET  /activity?limit=50                               Recent changes
 
 ## Pages
@@ -141,6 +143,14 @@ The rule for a custom page: **everything a reader reads or sees as content stays
 - Then point the post at it: PATCH /collections/posts/entries/{slug} {"data":{"customPage":{"key":"<key>"}}}. \`"off":true\` beside the key shows the standard layout and keeps the page.
 - Check it both ways before you say it's done: /post/{slug}/preview?page=custom and ?page=standard. With the page off the post must still read, complete.
 - Afterwards, tell the owner which pieces turned out useful for any post: those are candidates for rung 2.
+
+## The brain (Home's planner)
+When the owner has set up a brain (Settings › Integrations › Brain: a GitHub repo and a token, kept on the server), Home shows that repo's open milestones whose description carries, after its first line, \`Rank: <n>\`, \`Top milestone: <sentence>\`, \`Now: <text>\` and \`By: <YYYY-MM-DD>\`. Read and change them here, not on GitHub, so Home's short cache stays right; the token never leaves the server.
+- GET   /brain/milestones                               { data: { state: "connected", repo, canWrite, milestones: [{ number, title, url, rank, top, now, by }] } } by Rank (none last); reads every page of milestones; { data: null } with no brain; { data: { state: "rejected", error } } when GitHub refused the token (the owner pastes a new one in Settings). ?fresh=1 skips the 30-second cache. 502 { error } when GitHub fails otherwise.
+- PATCH /brain/milestones/{number} {"now":"4 paid · 1 application"}   Writes only the Now line of that milestone's description. Keep the owner's note after the number.
+- PATCH /brain/milestones/{number} {"move":"up"|"down"}               Swaps its Rank with its neighbour's; only when they tie or one has none is the list numbered 1, 2, 3…. Only Rank lines change; a half-done move is put back, or the error says so. Moving is the owner's call: do it only when asked.
+- canWrite is null until the first change: GitHub doesn't show a token's own Issues permission beforehand and has no dry run. A write GitHub refuses answers 403 and sets canWrite false (Home goes read-only); a write that goes through sets it true again. Keep the note when you change Now; one without a leading number is rewritten whole, never stepped.
+- Update Now when you see the number move; both are logged (GET /activity) as brain.now and brain.rank.
 
 ## Categories (id: label)
 ${categories.map((c) => `- ${c.id}: ${c.label}`).join("\n")}

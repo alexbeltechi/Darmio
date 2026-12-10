@@ -47,7 +47,7 @@ function Row({
 /**
  * The panel beside Home's projects, about all of them, always there: under
  * the top bar, with only space between it and the cards, and it scrolls on
- * its own. The groups (pressing one folds or opens it), then how many
+ * its own (on a phone it sits under the projects, full width). The groups (pressing one folds or opens it), then how many
  * projects have each status and priority (pressing one shows only those;
  * pressing it again shows all).
  */
@@ -73,7 +73,7 @@ export function PlannerPanel({
   return (
     <aside
       aria-label="All projects"
-      className="sticky top-[76px] hidden max-h-[calc(100dvh-76px)] w-64 shrink-0 self-start overflow-y-auto pr-5 pb-5 lg:block"
+      className="px-5 pb-8 lg:sticky lg:top-[76px] lg:max-h-[calc(100dvh-76px)] lg:w-64 lg:shrink-0 lg:self-start lg:overflow-y-auto lg:pr-5 lg:pl-0 lg:pb-5"
     >
       <div className="flex flex-col gap-ds-20">
         <div className="flex flex-col gap-1">

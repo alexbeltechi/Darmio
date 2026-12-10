@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getEntry, updateEntry, deleteEntry } from "@/lib/db/entries";
+import { needsSiteRevalidation } from "@/lib/cms/site-revalidation";
 import { getCollection } from "@/lib/cms/schema";
 import { pageSlugError } from "@/lib/db/page-slugs";
 import { getActor } from "@/lib/agent/actor";
@@ -72,6 +73,7 @@ export async function PATCH(
       publishedAt: body.publishedAt,
       metadata: body.metadata,
       source: body.source,
+      siteVisibility: body.siteVisibility,
       stage: body.stage === true,
       pendingData:
         body.pendingData === null
@@ -87,9 +89,12 @@ export async function PATCH(
 
     // Revalidate public pages when the live version changed, or the post
     // came off the site (unpublished)
-    if (!body.stage && (result.entry?.status === "published" || body.status)) {
+    // A visibility change is live at once even when the rest is staged.
+    if (needsSiteRevalidation({ stage: body.stage === true, status: body.status, siteVisibility: body.siteVisibility, entryStatus: result.entry?.status })) {
       revalidatePath("/", "layout");
-      revalidatePath(collection === "pages" ? `/${result.entry?.slug || slug}` : `/post/${result.entry?.slug || slug}`, "page");
+      for (const path of new Set([slug, result.entry?.slug || slug])) {
+        revalidatePath(collection === "pages" ? `/${path}` : `/post/${path}`, "page");
+      }
     }
 
     const entry = result.entry;

@@ -2,6 +2,8 @@
 // CMS Core Types
 // ============================================
 
+import type { PostVisibility } from "@/lib/cms/projects";
+
 export type EntryStatus = "draft" | "published" | "archived";
 export type EntryVisibility = "public" | "private";
 
@@ -127,6 +129,8 @@ export interface EntryBase<T = Record<string, unknown>> {
   previousSlugs?: string[]; // Track slug history for redirect mapping on migration
   status: EntryStatus;
   visibility: EntryVisibility;
+  /** The post's own say on the public site; none means the same as its project (lib/cms/projects.ts). */
+  siteVisibility?: PostVisibility;
   createdAt: string;
   updatedAt: string;
   publishedAt: string | null;

@@ -30,9 +30,11 @@ import { openProject } from "@/components/admin/projects/project-actions";
 import { HOME_PATH, NEW_PROJECT_PATH } from "@/components/admin/home/home-routes";
 import { useProjects } from "@/components/admin/home/use-projects";
 import { usePlanner } from "@/components/admin/home/use-planner";
-import { PriorityButton, StatusButton, STATUS_ICONS } from "@/components/admin/home/plan-controls";
+import { PriorityButton, StatusButton, STATUS_ICONS, VisibilityButton } from "@/components/admin/home/plan-controls";
 import { PlannerPanel, type PlannerFilter } from "@/components/admin/home/planner-panel";
 import { MilestoneChip, milestoneText } from "@/components/admin/home/milestone";
+import { brainHasResults, BrainMilestones } from "@/components/admin/home/brain-milestones";
+import { useBrain } from "@/components/admin/home/use-brain";
 import {
   arrangeProjects,
   moveGroup,
@@ -42,7 +44,7 @@ import {
   type PlannerGroup,
   type ProjectPlan,
 } from "@/lib/cms/planner";
-import { PROJECT_NAME_MAX, type ProjectSummary } from "@/lib/cms/projects";
+import { PROJECT_NAME_MAX, type ProjectSummary, type Visibility } from "@/lib/cms/projects";
 import { cn, formatChangedAt } from "@/lib/utils";
 
 /**
@@ -55,8 +57,9 @@ import { cn, formatChangedAt } from "@/lib/utils";
  * new project in that group); a project is dragged to a new place or into a
  * group, and a group by its header. Beside them, always, a panel about all of
  * them: the groups, and counts by status and priority that filter the page.
- * A search, + Group and + Project at the top right. Signing in and setting up
- * land here.
+ * A search, + Group and + Project at the top right. With a brain set up
+ * (Settings › Integrations › Brain), its top milestones sit above the
+ * projects, in Rank order. Signing in and setting up land here.
  */
 /** What's being dragged: a project to a new place, or a group to a new position. */
 type Drag = { kind: "project"; slug: string } | { kind: "group"; id: string };
@@ -64,6 +67,7 @@ type Drag = { kind: "project"; slug: string } | { kind: "group"; id: string };
 function HomeProjects() {
   const { list, reload } = useProjects();
   const { layout, change } = usePlanner();
+  const brain = useBrain();
   const [filter, setFilter] = useState<PlannerFilter>({ status: null, priority: null });
   const [drag, setDrag] = useState<Drag | null>(null);
   const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null);
@@ -86,8 +90,8 @@ function HomeProjects() {
   const current = list?.current ?? null;
   const projects = list?.projects ?? [];
   const slugs = projects.map((project) => project.slug);
-  // The site shows the first project made, wherever Home puts its card.
-  const onSiteSlug = projects[0]?.slug;
+  // The site shows the first public project made, wherever Home puts its card.
+  const onSiteSlug = projects.find((project) => project.visibility === "public")?.slug;
   const filtering = Boolean(query || filter.status || filter.priority);
   const matching = projects.filter(
     (project) =>
@@ -98,6 +102,9 @@ function HomeProjects() {
   const sections = layout ? arrangeProjects(layout, matching) : [];
   const groups = layout?.groups ?? [];
   const view = layout?.view ?? "cards";
+  // The brain is about every project, so a status or priority filter hides it; the search still reaches it.
+  const showBrain = !filter.status && !filter.priority && brainHasResults(brain.state, query);
+  const showProjects = matching.length > 0 || (!filtering && groups.length > 0);
 
   /** Put a project in a group (null: above the groups), before another project or last. */
   function place(slug: string, groupId: string | null, before: string | null = null) {
@@ -175,6 +182,22 @@ function HomeProjects() {
     }
   }
 
+  async function saveVisibility(project: ProjectSummary, visibility: Visibility) {
+    try {
+      const res = await fetch(`/api/admin/projects/${project.slug}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ visibility }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      await reload();
+      dsToast.success(visibility === "public" ? `${project.name} is public` : `${project.name} is private`);
+    } catch (error) {
+      dsToast.error("Couldn't save that", { description: error instanceof Error ? error.message : undefined });
+    }
+  }
+
   async function saveName() {
     if (!renaming || !renaming.name.trim() || savingName) return;
     setSavingName(true);
@@ -197,9 +220,9 @@ function HomeProjects() {
   }
 
   async function deleteProject(project: ProjectSummary) {
-    // The site shows the first project: say what it shows once this one is gone.
-    const onSite = projects[0]?.slug === project.slug;
-    const next = onSite ? projects[1] : undefined;
+    // The site shows the first public project: say what it shows once this one is gone.
+    const onSite = onSiteSlug === project.slug;
+    const next = onSite ? projects.find((p) => p.slug !== project.slug && p.visibility === "public") : undefined;
     const site = onSite
       ? next
         ? ` Your site will show ${next.name} instead.`
@@ -271,6 +294,7 @@ function HomeProjects() {
     <div className="flex items-center">
       <StatusButton value={project.plan?.status ?? "planned"} onChange={(status) => savePlan(project.slug, { ...project.plan, status })} />
       <PriorityButton value={project.plan?.priority ?? "none"} onChange={(priority) => savePlan(project.slug, { ...project.plan, priority })} />
+      <VisibilityButton value={project.visibility} onChange={(visibility) => saveVisibility(project, visibility)} />
     </div>
   );
 
@@ -374,26 +398,27 @@ function HomeProjects() {
                 onClick={() => layout && change({ ...layout, view: "list" })}
               />
             </DsTooltip>
-            <DsButton iconLeft={Plus} onClick={() => setNaming({ id: null, name: "" })}>
-              Group
+            {/* On a phone the two + buttons are only their icon, so the bar stays on one row. */}
+            <DsButton iconLeft={Plus} aria-label="New group" onClick={() => setNaming({ id: null, name: "" })}>
+              <span className="max-sm:sr-only">Group</span>
             </DsButton>
             {/* Like + Post on the posts list; always there, cards or not. */}
-            <DsButton href={NEW_PROJECT_PATH} iconLeft={Plus}>
-              Project
+            <DsButton href={NEW_PROJECT_PATH} iconLeft={Plus} aria-label="New project">
+              <span className="max-sm:sr-only">Project</span>
             </DsButton>
             <AdminMenuButton />
           </div>
         </DsTopBar>
 
       {/* The projects, and beside them the panel about all of them, under the top bar. */}
-      <div className="flex flex-1 gap-ds-20">
+      <div className="flex flex-1 flex-col gap-ds-20 lg:flex-row">
       <div className="flex min-w-0 flex-1 flex-col">
         {list === null || layout === null ? (
           // Loading: the posts list's spinner, in the middle of the page like the empty states.
           <div className="flex flex-1 items-center justify-center">
             <Loader2 aria-label="Loading projects" className="size-6 animate-spin text-ds-fg-subtle" />
           </div>
-        ) : matching.length === 0 && (filtering || groups.length === 0) ? (
+        ) : !showBrain && !showProjects ? (
           filtering ? (
             <DsEmptyState>No projects match that.</DsEmptyState>
           ) : (
@@ -410,7 +435,20 @@ function HomeProjects() {
           )
         ) : (
           <div className="flex flex-col gap-ds-4 px-5 pb-5">
-            {sections.map(({ group, items: inSection }) =>
+            {/* The brain's milestones stand on their own: they show when a search finds them even if no project matches. */}
+            {showBrain && (
+              <BrainMilestones
+                state={brain.state}
+                busy={brain.busy}
+                projects={projects}
+                query={query}
+                onOpenProject={(slug) => openProject(slug, current)}
+                onNow={brain.setNow}
+                onMove={brain.move}
+                onRetry={brain.reload}
+              />
+            )}
+            {showProjects && sections.map(({ group, items: inSection }) =>
               group === null ? (
                 // Above the groups: projects in none. Dropping here takes a project out of its group.
                 (inSection.length > 0 || drag?.kind === "project") && (

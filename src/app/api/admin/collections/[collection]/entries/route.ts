@@ -116,6 +116,7 @@ export async function POST(
       publishedAt: body.publishedAt,
       metadata: body.metadata,
       source: body.source,
+      siteVisibility: body.siteVisibility,
     });
 
     if (result.error) {

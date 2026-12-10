@@ -4,7 +4,10 @@
  * Replaces file-based storage with MongoDB for content entries
  */
 
-import { getDb, Collections, withoutId } from "@/lib/db/mongodb";
+import { getEntryMediaIds } from "@/lib/cms/entry-media";
+import { rememberForeignMedia } from "@/lib/db/foreign-media";
+import { getDb, getMongoClient, getSiteView, Collections, withoutId } from "@/lib/db/mongodb";
+import { parsePostVisibility, type PostVisibility } from "@/lib/cms/projects";
 import type { ContentSource, Entry, EntryStatus } from "@/lib/cms/types";
 import { getCollection, validateEntryData } from "@/lib/cms/schema";
 import { withSchemaVersion } from "@/lib/cms/schema-version";
@@ -29,11 +32,33 @@ export function withoutPending<T extends Entry>(entry: T): T {
  */
 async function saveDoc(collection: string, slug: string, entry: Entry) {
   const db = await getDb();
-  const { pendingData, schemaVersion, ...rest } = entry;
+  const { pendingData, schemaVersion, siteVisibility, ...rest } = entry;
+  // Absent means the same as the project: a post set back to that loses the field.
+  const unset: Record<string, ""> = {};
+  if (!pendingData) unset.pendingData = "";
+  if (!siteVisibility) unset.siteVisibility = "";
   await db.collection(Collections.ENTRIES).updateOne(
     { collection, slug },
-    pendingData ? { $set: { ...rest, pendingData } } : { $set: rest, $unset: { pendingData: "" } }
+    {
+      $set: { ...rest, ...(pendingData ? { pendingData } : {}), ...(siteVisibility ? { siteVisibility } : {}) },
+      ...(Object.keys(unset).length ? { $unset: unset } : {}),
+    }
   );
+}
+
+const globalWithIndexes = global as typeof globalThis & { _darmioSiteIndexes?: Set<string> };
+
+/** The index the public site's post reads use, made once per database, and never in a way that fails a read. */
+async function ensureSiteIndex(db: Awaited<ReturnType<typeof getDb>>) {
+  const done = (globalWithIndexes._darmioSiteIndexes ??= new Set());
+  if (done.has(db.databaseName)) return;
+  done.add(db.databaseName);
+  try {
+    await db.collection(Collections.ENTRIES).createIndex({ collection: 1, status: 1, siteVisibility: 1 });
+  } catch (error) {
+    done.delete(db.databaseName);
+    console.error("Couldn't make the site's index:", error);
+  }
 }
 
 export async function listEntries(
@@ -44,6 +69,8 @@ export async function listEntries(
     offset?: number;
     sortField?: string;
     sortDirection?: "asc" | "desc";
+    /** For the public site: leave out posts set to Private. */
+    onSite?: boolean;
   } = {}
 ): Promise<{ entries: Entry[]; total: number }> {
   const db = await getDb();
@@ -52,6 +79,10 @@ export async function listEntries(
   const filter: Record<string, unknown> = { collection };
   if (options.status) {
     filter.status = options.status;
+  }
+  if (options.onSite && collection === "posts") {
+    filter.siteVisibility = { $ne: "private" };
+    await ensureSiteIndex(db);
   }
 
   const total = await entriesCollection.countDocuments(filter);
@@ -118,10 +149,19 @@ export async function createEntry(
     publishedAt?: string | null;
     metadata?: Record<string, unknown>;
     source?: ContentSource;
+    /** A post's own say on the public site; "project" (or none) follows its project. */
+    siteVisibility?: unknown;
   }
 ): Promise<{ entry?: Entry; error?: string }> {
   const db = await getDb();
   const entriesCollection = db.collection(Collections.ENTRIES);
+
+  let siteVisibility: PostVisibility | undefined;
+  try {
+    siteVisibility = collection === "posts" && data.siteVisibility !== undefined ? parsePostVisibility(data.siteVisibility) : undefined;
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
 
   const schema = await getCollection(collection);
   if (!schema) {
@@ -152,6 +192,7 @@ export async function createEntry(
     slug,
     status: data.status || "draft",
     visibility: "public",
+    ...(siteVisibility && siteVisibility !== "project" ? { siteVisibility } : {}),
     createdAt: now,
     updatedAt: now,
     // An explicit publishedAt lets archive imports sort by their real date
@@ -183,6 +224,8 @@ export async function updateEntry(
     publishedAt?: string | null;
     metadata?: Record<string, unknown>;
     source?: ContentSource;
+    /** A post's own say on the public site; "project" takes it back to following its project. Live at once, not staged. */
+    siteVisibility?: unknown;
     /**
      * Save `data` as the editor's working copy rather than the live one. On a
      * published entry it goes to `pendingData` and the site doesn't change
@@ -207,7 +250,16 @@ export async function updateEntry(
     return { error: `Collection "${collection}" not found` };
   }
 
-  const { stage, pendingData: pendingUpdate, ...rawFields } = updates;
+  const { stage, pendingData: pendingUpdate, siteVisibility: siteVisibilityUpdate, ...rawFields } = updates;
+  let siteVisibility = existing.siteVisibility;
+  if (collection === "posts" && siteVisibilityUpdate !== undefined) {
+    try {
+      const next = parsePostVisibility(siteVisibilityUpdate);
+      siteVisibility = next === "project" ? undefined : next;
+    } catch (error) {
+      return { error: (error as Error).message };
+    }
+  }
   // A field left out must keep the entry's own value: spreading an explicit
   // `undefined` over it would be saved as null (autosave sends no status).
   const fields = Object.fromEntries(Object.entries(rawFields).filter(([, value]) => value !== undefined)) as typeof rawFields;
@@ -261,6 +313,7 @@ export async function updateEntry(
     ...fields,
     slug: newSlug,
     previousSlugs,
+    siteVisibility,
     data: mergedData as Entry["data"],
     pendingData: pendingData as Entry["pendingData"],
     metadata: updates.metadata ?? existing.metadata,
@@ -330,14 +383,88 @@ export async function getPublishedEntries(
   if (collection) {
     filter.collection = collection;
   }
+  // A post set to Private stays off the site, whatever its project is.
+  if (collection === "posts") {
+    filter.siteVisibility = { $ne: "private" };
+    await ensureSiteIndex(db);
+  }
 
   const rawEntries = await entriesCollection
     .find(filter)
     .sort({ publishedAt: -1, createdAt: -1 })
     .toArray();
 
-  return rawEntries.map((doc) => {
-    return withoutPending(withoutId<Entry>(doc));
-  });
+  // Entries here go into the public site's pages, and from them to the browser:
+  // only what the site shows (no provenance, notes or migration references).
+  const own = rawEntries.map((doc) => publicEntry(withoutId<Entry>(doc)) as Entry);
+  if (collection !== "posts") return own;
+
+  // A visitor also gets the posts set to Public in projects the site doesn't
+  // show, in the same list, with nothing to say where they come from.
+  const elsewhere = await publicPostsElsewhere(undefined, new Set(own.map((post) => post.slug)));
+  if (elsewhere.length === 0) return own;
+  const byDate = (entry: Entry) => entry.publishedAt || entry.createdAt;
+  return [...own, ...elsewhere].sort((a, b) => byDate(b).localeCompare(byDate(a)));
+}
+
+/**
+ * The published posts set to Public in the projects the site doesn't show,
+ * for a visitor (none for anyone but a visitor). Their categories belong to
+ * their own project and are simply not known here, so such a post sits in no
+ * category. Their pictures are found in their own project's library only
+ * (`rememberForeignMedia`). A slug the shown project, or an earlier project,
+ * already uses is left out, so every card opens its own post.
+ */
+async function publicPostsElsewhere(slug?: string, taken: ReadonlySet<string> = new Set()): Promise<Entry[]> {
+  const view = await getSiteView();
+  if (!view || view.others.length === 0) return [];
+  const client = await getMongoClient();
+  const lists = await Promise.all(
+    view.others.map(async (project) => {
+      const docs = await client
+        .db(project.dbName)
+        .collection(Collections.ENTRIES)
+        .find({ collection: "posts", status: "published", siteVisibility: "public", ...(slug ? { slug } : {}) })
+        .toArray();
+      const posts = docs.map((doc) => publicEntry(withoutId<Entry>(doc)) as Entry);
+      for (const post of posts) rememberForeignMedia(getEntryMediaIds(post), project.dbName);
+      return posts;
+    })
+  );
+  return firstOfEachSlug(lists, taken);
+}
+
+/** Posts from several projects in one list: a slug already in `taken`, or in an earlier list, is dropped. */
+export function firstOfEachSlug<T extends { slug: string }>(lists: T[][], taken: ReadonlySet<string> = new Set()): T[] {
+  const seen = new Set(taken);
+  const out: T[] = [];
+  for (const post of lists.flat()) {
+    if (seen.has(post.slug)) continue;
+    seen.add(post.slug);
+    out.push(post);
+  }
+  return out;
+}
+
+/**
+ * An entry as a visitor may read it in JSON: only what the site itself shows.
+ * Where it came from (`source`), the maker's notes (`metadata`), migration
+ * references (`external`), old slugs and unpublished edits stay out.
+ */
+export function publicEntry<T extends Entry>(entry: T): Omit<T, "source" | "metadata" | "external" | "previousSlugs" | "pendingData"> {
+  const rest = { ...entry } as Record<string, unknown>;
+  for (const key of ["source", "metadata", "external", "previousSlugs", "pendingData"]) delete rest[key];
+  return rest as Omit<T, "source" | "metadata" | "external" | "previousSlugs" | "pendingData">;
+}
+
+/**
+ * A post for the public post page: the shown project's own, unless it is
+ * Private, else one set to Public in another project. Null when none is
+ * there to read. For anyone but a visitor it is the post in their project.
+ */
+export async function getSitePost(slug: string): Promise<Entry | null> {
+  const own = await getEntry("posts", slug);
+  if (own && own.status === "published" && own.siteVisibility !== "private") return publicEntry(own) as Entry;
+  return (await publicPostsElsewhere(slug))[0] ?? null;
 }
 

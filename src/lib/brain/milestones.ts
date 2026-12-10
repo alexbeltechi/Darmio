@@ -47,7 +47,11 @@ export type BrainStatus = {
   state: "unconfigured" | "connected" | "rejected";
   repo?: string;
   connectedAt?: string;
-  /** Whether the token may write milestones (GitHub's answer when it was connected). Without it, Now and Rank are read-only. */
+  /**
+   * Whether the token may write milestones: unknown (missing) until the first
+   * change, false once GitHub refused one, true once one went through. False
+   * makes Now and Rank read-only on Home.
+   */
   canWrite?: boolean;
   /** Why the token is rejected, when known. */
   error?: string;
@@ -187,7 +191,8 @@ export type RankChange = { number: number; rank: number; was: number | null };
 /**
  * The Rank changes that move one milestone a place up or down. Normally the
  * two neighbours swap their Rank values and nothing else is written. Only
- * when they can't swap (the same Rank, or one has none) is the list numbered
+ * when a swap can't give that order (the same Rank, one has none, or a third
+ * shares one of their Ranks) is the list numbered
  * 1, 2, 3… in its new order, writing just the Ranks that change. Moving the
  * first up or the last down changes nothing.
  */
@@ -198,13 +203,18 @@ export function rerank(list: BrainMilestone[], number: number, move: BrainMove):
   const to = move === "up" ? at - 1 : at + 1;
   if (to < 0 || to >= ordered.length) return [];
   const [mine, theirs] = [ordered[at], ordered[to]];
+  const intended = [...ordered];
+  [intended[at], intended[to]] = [theirs, mine];
   if (mine.rank !== null && theirs.rank !== null && mine.rank !== theirs.rank) {
-    return [
+    const swap = [
       { number: mine.number, rank: theirs.rank, was: mine.rank },
       { number: theirs.number, rank: mine.rank, was: theirs.rank },
     ];
+    // A third milestone sharing one of the two Ranks can sort between them after a swap; then number the list instead.
+    const after = sortByRank(ordered.map((m) => ({ ...m, rank: swap.find((c) => c.number === m.number)?.rank ?? m.rank })));
+    if (after.every((m, index) => m.number === intended[index].number)) return swap;
   }
-  [ordered[at], ordered[to]] = [theirs, mine];
+  ordered.splice(0, ordered.length, ...intended);
   return ordered.map((m, index) => ({ number: m.number, rank: index + 1, was: m.rank })).filter((m) => m.rank !== m.was);
 }
 

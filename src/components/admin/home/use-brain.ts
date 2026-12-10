@@ -57,10 +57,12 @@ export function useBrain() {
       setState(next);
     } catch (error) {
       dsToast.error("Couldn't save to the brain", { description: error instanceof Error ? error.message : undefined });
+      // A refused write turns Home read-only; read again so it shows.
+      await load(true);
     } finally {
       setBusy(null);
     }
-  }, []);
+  }, [load]);
 
   return {
     state,

@@ -270,8 +270,8 @@ interface BrainDoc {
   provider: "brain";
   repo: string;
   token: string; // encrypted
-  /** Whether GitHub said the token may write to the repo, when it was connected. */
-  canWrite: boolean;
+  /** Whether the token may write: missing until the first change, then what GitHub answered to the latest one. */
+  canWrite?: boolean;
   connectedAt: string;
   /** Set when GitHub rejected the token, or it can't be read. */
   invalidAt?: string | null;
@@ -292,7 +292,7 @@ function toBrainStatus(doc: BrainDoc | null): BrainStatus {
     state: doc.invalidAt ? "rejected" : "connected",
     repo: doc.repo,
     connectedAt: doc.connectedAt,
-    canWrite: doc.canWrite !== false,
+    canWrite: doc.canWrite,
     error: doc.invalidAt ? doc.error || "GitHub rejected the token" : undefined,
   };
 }
@@ -301,11 +301,16 @@ export async function getBrainStatus(): Promise<BrainStatus> {
   return toBrainStatus(await getBrainDoc());
 }
 
-/** Store a repo and token that `checkBrainRepo` has just opened. */
-export async function saveBrain(repo: string, token: string, canWrite: boolean): Promise<BrainStatus> {
-  const doc: BrainDoc = { provider: "brain", repo, token: encrypt(token), canWrite, connectedAt: new Date().toISOString(), invalidAt: null, error: null };
+/** Store a repo and token that `checkBrainRepo` has just opened. Whether it may write is found out by the first change. */
+export async function saveBrain(repo: string, token: string): Promise<BrainStatus> {
+  const doc: BrainDoc = { provider: "brain", repo, token: encrypt(token), connectedAt: new Date().toISOString(), invalidAt: null, error: null };
   await (await brainCollection()).replaceOne({ provider: "brain" }, doc, { upsert: true });
   return toBrainStatus(doc);
+}
+
+/** What GitHub answered to the latest change: false shows Home read-only until a change goes through (by an agent, or after a new token). */
+export async function setBrainCanWrite(canWrite: boolean): Promise<void> {
+  await (await brainCollection()).updateOne({ provider: "brain", canWrite: { $ne: canWrite } }, { $set: { canWrite } });
 }
 
 export async function markBrainRejected(error: string): Promise<void> {
@@ -317,11 +322,11 @@ export async function deleteBrain(): Promise<void> {
 }
 
 /** The repo and the token, decrypted, and whether it may write. Null when the brain isn't set up or its token was rejected (`getBrainStatus` says which). */
-export async function getBrainConfig(): Promise<(BrainConfig & { canWrite: boolean }) | null> {
+export async function getBrainConfig(): Promise<(BrainConfig & { canWrite?: boolean }) | null> {
   const doc = await getBrainDoc();
   if (!doc || doc.invalidAt) return null;
   try {
-    return { repo: doc.repo, token: decrypt(doc.token), canWrite: doc.canWrite !== false };
+    return { repo: doc.repo, token: decrypt(doc.token), canWrite: doc.canWrite };
   } catch {
     await markBrainRejected("The stored token can't be read; paste it again");
     return null;

@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { handleDatabaseError, isDatabaseError } from "@/lib/api/error-handler";
 import { getActor } from "@/lib/agent/actor";
 import { logActivity } from "@/lib/db/activity";
-import { getBrainConfig, markBrainRejected } from "@/lib/db/integrations";
-import { BrainAuthError, moveBrainMilestone, readBrainMilestones, writeBrainLine } from "@/lib/brain/github";
+import { getBrainConfig, markBrainRejected, setBrainCanWrite } from "@/lib/db/integrations";
+import { BrainAuthError, BrainWriteRefused, moveBrainMilestone, readBrainMilestones, writeBrainLine } from "@/lib/brain/github";
 import { BRAIN_MOVES, parseNow, type BrainMove } from "@/lib/brain/milestones";
 
 /**
@@ -35,12 +35,11 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   try {
     const config = await getBrainConfig();
     if (!config) return NextResponse.json({ error: "No working brain: connect it in Settings › Integrations › Brain" }, { status: 409 });
-    if (!config.canWrite) {
-      return NextResponse.json({ error: "GitHub refuses writes unless the token has Issues: read and write. Replace it in Settings › Integrations › Brain." }, { status: 403 });
-    }
+    // Tried even after a refusal: an agent's change that goes through sets the brain writable again.
     try {
       if (now !== null) await writeBrainLine(config, number, "now", now);
       else if (move) await moveBrainMilestone(config, number, move);
+      await setBrainCanWrite(true);
       const milestones = await readBrainMilestones(config, { fresh: true });
       const title = milestones.find((m) => m.number === number)?.title;
       await logActivity({
@@ -52,6 +51,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       });
       return NextResponse.json({ data: { state: "connected", repo: config.repo, canWrite: true, milestones } });
     } catch (error) {
+      if (error instanceof BrainWriteRefused) {
+        await setBrainCanWrite(false);
+        return NextResponse.json({ error: `${error.message}. Replace it in Settings › Integrations › Brain.` }, { status: 403 });
+      }
       if (error instanceof BrainAuthError && error.revoked) await markBrainRejected(error.message);
       return NextResponse.json({ error: error instanceof Error ? error.message : "Couldn't write to the brain" }, { status: 502 });
     }

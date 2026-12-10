@@ -78,26 +78,39 @@ async function github(config: BrainConfig, path: string, what: string, init: Req
   return check(res, what);
 }
 
-/** Which repo the token opens, and whether it can write milestones. The way a pasted token is checked before it's stored. */
-export async function checkBrainRepo(config: BrainConfig): Promise<{ repo: string; canWrite: boolean }> {
-  const json = (await (await github(config, `/repos/${config.repo}`, "Opening the repo")).json()) as {
-    full_name?: string;
-    permissions?: { push?: boolean; triage?: boolean };
-  };
-  return { repo: json.full_name ?? config.repo, canWrite: Boolean(json.permissions?.push || json.permissions?.triage) };
+/**
+ * Which repo the token opens: the way a pasted token is checked before it's
+ * stored. Whether it may write isn't known here: a fine-grained token's own
+ * Issues permission isn't in GitHub's answer (the repo role is the person's,
+ * not the token's), and GitHub has no dry run, so the first change finds out.
+ */
+export async function checkBrainRepo(config: BrainConfig): Promise<{ repo: string }> {
+  const json = (await (await github(config, `/repos/${config.repo}`, "Opening the repo")).json()) as { full_name?: string };
+  return { repo: json.full_name ?? config.repo };
 }
 
-/** The open milestones that carry a top milestone, by Rank. Cached for `BRAIN_CACHE_MS` unless `fresh`. */
+/** The most pages read for one list: 20 × 100 milestones. */
+const MAX_PAGES = 20;
+
+/** The open milestones that carry a top milestone, by Rank, from every page GitHub has. Cached for `BRAIN_CACHE_MS` unless `fresh`. */
 export async function readBrainMilestones(config: BrainConfig, { fresh = false } = {}): Promise<BrainMilestone[]> {
   const hit = cache.get(config.repo);
   if (!fresh && hit && Date.now() - hit.at < BRAIN_CACHE_MS) return hit.list;
-  const raw = (await (
-    await github(config, `/repos/${config.repo}/milestones?state=open&per_page=100`, "Reading the brain's milestones")
-  ).json()) as GitHubMilestone[];
-  const list = brainMilestones(Array.isArray(raw) ? raw : []);
+  const raw: GitHubMilestone[] = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const res = await github(config, `/repos/${config.repo}/milestones?state=open&per_page=100&page=${page}`, "Reading the brain's milestones");
+    const items = (await res.json()) as GitHubMilestone[];
+    if (Array.isArray(items)) raw.push(...items);
+    // GitHub names the next page in the Link header; without one this was the last.
+    if (!Array.isArray(items) || !/rel="next"/.test(res.headers.get("link") ?? "")) break;
+  }
+  const list = brainMilestones(raw);
   cache.set(config.repo, { at: Date.now(), list });
   return list;
 }
+
+/** GitHub refused to change a milestone the token can read: it lacks Issues: read and write. */
+export class BrainWriteRefused extends Error {}
 
 /**
  * Set one line of a milestone's description (null takes it out), read fresh from GitHub just
@@ -110,7 +123,15 @@ export async function writeBrainLine(config: BrainConfig, number: number, key: B
   const description = setBrainLine(current.description, key, value);
   clearBrainCache();
   if (description === (current.description ?? "")) return;
-  await github(config, path, "Saving the milestone", { method: "PATCH", body: JSON.stringify({ description }) });
+  try {
+    await github(config, path, "Saving the milestone", { method: "PATCH", body: JSON.stringify({ description }) });
+  } catch (error) {
+    // The read just went through, so a refusal now is about writing.
+    if (error instanceof BrainAuthError && !error.revoked) {
+      throw new BrainWriteRefused("GitHub refuses writes unless the token has Issues: read and write");
+    }
+    throw error;
+  }
 }
 
 /**

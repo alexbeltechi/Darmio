@@ -57,9 +57,7 @@ export function BrainSection() {
       setToken("");
       setEditing(false);
       dsToast("Brain connected", {
-        description: data.canWrite
-          ? `Home reads ${data.repo}.`
-          : `Home reads ${data.repo}, read-only: GitHub refuses writes unless the token has Issues: read and write.`,
+        description: `Home reads ${data.repo}. GitHub checks write access on the first change.`,
       });
     } catch (error) {
       dsToast("Couldn't connect the brain", { description: error instanceof Error ? error.message : undefined });
@@ -113,8 +111,11 @@ export function BrainSection() {
           Changing Now or the order on Home writes that one line back to the milestone.
         </p>
         {state === "rejected" && <p className="text-ds-highlight">{status?.error} Paste a token again.</p>}
+        {state === "connected" && status?.canWrite === undefined && (
+          <p>GitHub checks write access on the first change: the token&apos;s own permission isn&apos;t something it shows beforehand.</p>
+        )}
         {state === "connected" && status?.canWrite === false && (
-          <p className="text-ds-highlight">Read-only: GitHub refuses writes unless the token has Issues: read and write. Replace the token to change Now and Rank from Home.</p>
+          <p className="text-ds-highlight">Read-only: GitHub refused a change, and it refuses writes unless the token has Issues: read and write. Replace the token to change Now and Rank from Home.</p>
         )}
       </div>
 

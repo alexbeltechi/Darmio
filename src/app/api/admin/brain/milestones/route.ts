@@ -5,7 +5,8 @@ import { BrainAuthError, readBrainMilestones } from "@/lib/brain/github";
 
 /**
  * GET /api/admin/brain/milestones - The brain's top milestones by Rank:
- * { data: { state: "connected", repo, canWrite, milestones } }; { data: null }
+ * { data: { state: "connected", repo, canWrite, milestones } } (canWrite null until
+ * the first change finds out); { data: null }
  * when no brain is set up; { data: { state: "rejected", repo, error } } when
  * GitHub refused the token (paste one again in Settings). ?fresh=1 skips the
  * short cache.
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
     const fresh = request.nextUrl.searchParams.get("fresh") === "1";
     try {
       const milestones = await readBrainMilestones(config, { fresh });
-      return NextResponse.json({ data: { state: "connected", repo: config.repo, canWrite: config.canWrite, milestones } });
+      return NextResponse.json({ data: { state: "connected", repo: config.repo, canWrite: config.canWrite ?? null, milestones } });
     } catch (error) {
       if (error instanceof BrainAuthError && error.revoked) {
         await markBrainRejected(error.message);

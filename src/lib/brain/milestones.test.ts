@@ -119,6 +119,14 @@ describe("Now", () => {
     assert.equal(stepNow(null, 1), null);
   });
 
+  it("offers no step on a number with separators or decimals", () => {
+    for (const now of ["1,000 paid", "1.000 paid", "2.5 hours", "1\u2009000 paid", "1’000"]) {
+      assert.equal(nowCount(now), null, now);
+      assert.equal(stepNow(now, 1), null, now);
+    }
+    assert.equal(stepNow("3, then more", 1), "4, then more");
+  });
+
   it("takes one line of text", () => {
     assert.equal(parseNow("  2 paid "), "2 paid");
     assert.equal(parseNow(5), "5");
@@ -271,6 +279,16 @@ describe("GitHub (faked)", () => {
     assert.equal(store[3].description, "c · no top milestone");
     assert.equal(store[4].description, before4);
     assert.deepEqual(calls.filter((c) => c.method === "PATCH").map((c) => c.url.split("/").pop()), ["2", "1"]);
+  });
+
+  it("moves Z down past A only, when A and B share a Rank (Z1, A2, B2 → A, Z, B)", async () => {
+    store = {
+      1: { number: 1, title: "Z", description: "z\nRank: 1\nTop milestone: z" + FOOTER },
+      2: { number: 2, title: "A", description: "a\nRank: 2\nTop milestone: a" + FOOTER },
+      3: { number: 3, title: "B", description: "b\nRank: 2\nTop milestone: b" + FOOTER },
+    };
+    await moveBrainMilestone(config, 1, "down");
+    assert.deepEqual((await readBrainMilestones(config, { fresh: true })).map((x) => x.title), ["A", "Z", "B"]);
   });
 
   it("puts the first Rank back when the second write fails", async () => {

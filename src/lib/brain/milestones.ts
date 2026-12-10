@@ -165,9 +165,14 @@ export function parseNow(value: unknown): string {
   return now;
 }
 
-/** The number a Now starts with ("3 paid · 1 application" → 3), or null. */
+/**
+ * The number a Now starts with ("3 paid · 1 application" → 3), or null: none
+ * for a date, and none for a number with separators or decimals ("1,000",
+ * "2.5", "1 000" with a thin space), which only Edit Now changes, so a step
+ * never turns 1,000 into 2,000.
+ */
 export function nowCount(now: string | null): number | null {
-  const match = now?.match(/^\s*(\d+)(?!\S*[-/:])/);
+  const match = now?.match(/^\s*(\d+)(?![,.'’\u2009\u202f]\d)(?!\S*[-/:])/);
   return match ? Number(match[1]) : null;
 }
 

@@ -13,14 +13,21 @@ import { CAROUSEL_NOT_APPROVED, carouselMayGoLive } from "@/lib/cms/carousel";
 
 /**
  * An entry as the public may see it: without `pendingData`, the edits to a
- * published entry that haven't been published yet. Every public read (site
- * pages, the public API) goes through this, so unpublished work never ships
- * in HTML or JSON.
+ * published entry that haven't been published yet, and without a carousel's
+ * `reviewNote`, the owner's private answer to an agent. Every public read
+ * (site pages, the public API) goes through this, so unpublished work and
+ * review notes never ship in HTML or JSON.
  */
 export function withoutPending<T extends Entry>(entry: T): T {
-  if (!("pendingData" in entry)) return entry;
+  const hasNote = Boolean(entry.data) && "reviewNote" in entry.data;
+  if (!("pendingData" in entry) && !hasNote) return entry;
   const rest = { ...entry };
   delete rest.pendingData;
+  if (hasNote) {
+    const data = { ...entry.data };
+    delete data.reviewNote;
+    rest.data = data;
+  }
   return rest;
 }
 

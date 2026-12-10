@@ -63,6 +63,14 @@ export function readReviewNote(data: Record<string, unknown>): CarouselReviewNot
   return { text, kind, at };
 }
 
+/**
+ * What the editor sends when it saves. Approving is the owner's yes, so it clears any earlier review
+ * note (`reviewNote: null`, deleted from live data when the staged changes merge). Other saves go as they are.
+ */
+export function carouselSavePayload<T extends { review?: unknown }>(data: T): T | (T & { reviewNote: null }) {
+  return data.review === "approved" ? { ...data, reviewNote: null } : data;
+}
+
 /** A stored carousel's own fields, cleaned for the editor: anything missing is filled in. */
 export function readCarousel(data: Record<string, unknown>): CarouselData {
   const slides = Array.isArray(data.slides) ? data.slides : [];

@@ -47,6 +47,7 @@ import {
   carouselMediaIds,
   newCarouselSlide,
   readCarousel,
+  carouselSavePayload,
 } from "@/lib/cms/carousel";
 import { CAROUSEL_REVIEWS, type CarouselData, type CarouselReview, type CarouselSlide, type Entry, type MediaItem } from "@/lib/cms/types";
 import { CarouselSlideFrame } from "./carousel-slide";
@@ -167,7 +168,7 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
         const res = await fetch(`/api/admin/collections/posts/entries/${entry.slug}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ data: next, stage: true }),
+          body: JSON.stringify({ data: carouselSavePayload(next), stage: true }),
         });
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || res.statusText);

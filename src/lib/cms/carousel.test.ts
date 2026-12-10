@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { carouselMayGoLive, showableCarousel, carouselWriteError, checkCarouselData, parseCarouselFields, readCarousel, readReviewNote } from "./carousel";
+import { carouselMayGoLive, showableCarousel, carouselWriteError, checkCarouselData, parseCarouselFields, readCarousel, readReviewNote, carouselSavePayload } from "./carousel";
 
 test("a carousel's slides get ids and keep their words", () => {
   const out = parseCarouselFields({ kind: "carousel", slides: [{ headline: "One", mediaId: "m1" }, { headline: "Two", line: "under" }] });
@@ -142,4 +142,10 @@ test("an agent can't slip past the checks by sending another kind in pending dat
   assert.equal(carouselWriteError({ actor: "agent", before: ready, live: ready, toLive: { kind: "article" }, sent: [{ kind: "article" }], images: {} })?.status, 403);
   // The owner may turn it into an article.
   assert.equal(carouselWriteError({ actor: "user", before: ready, live: ready, toLive: { kind: "article" }, sent: [{ kind: "article" }], images: {} }), null);
+});
+
+test("saving as approved clears the review note; other saves keep it", () => {
+  const note = { text: "Shorter", kind: "change", at: "2026-12-10T00:00:00Z" };
+  assert.equal(carouselSavePayload({ review: "approved", reviewNote: note }).reviewNote, null);
+  assert.deepEqual(carouselSavePayload({ review: "draft", reviewNote: note }).reviewNote, note);
 });

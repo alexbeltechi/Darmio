@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { balancedLines, emphasisWords, greedyLines, lineText } from "./emphasis";
+import { balancedLines, emphasisWords, greedyLines, lineText, paragraphLines, type EmphasisWord } from "./emphasis";
 
 test("emphasis keeps the text's own spaces", () => {
   const words = emphasisWords("It is *ready*.");
@@ -35,4 +35,10 @@ test("balanced lines come out about as long as each other, in as many lines as f
   assert.deepEqual(balanced.map((l) => l.join(" ")), ["one two three four", "five six seven"]);
   // One line stays one line.
   assert.deepEqual(balancedLines(["short"], width, 30), [["short"]]);
+});
+
+test("a blank paragraph inside the text stays an empty line", () => {
+  const width = (line: EmphasisWord[]) => lineText(line).length;
+  const lines = paragraphLines("First\n\nSecond", true, width, 30);
+  assert.deepEqual(lines.map(lineText), ["First", "", "Second"]);
 });

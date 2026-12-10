@@ -76,3 +76,15 @@ test("an agent can't approve by hiding it behind pending data", () => {
   assert.equal(carouselWriteError({ actor: "agent", before: approved, sent: [{ caption: "x" }, { review: "ready" }], status: "draft", images: {} })?.status, 403);
   assert.equal(carouselWriteError({ actor: "agent", before: approved, sent: [{ caption: "x", review: "ready" }, { review: "ready" }], status: "draft", images: {} }), null);
 });
+
+test("an approved live carousel can't be changed by an agent behind pending changes that say ready", () => {
+  const live = { kind: "carousel", review: "approved", caption: "live" };
+  const before = { ...live, review: "ready" }; // live with its unpublished changes over it
+  // A direct write to the live data: refused unless it hands the live version back as ready.
+  assert.equal(carouselWriteError({ actor: "agent", before, live, toLive: { caption: "x" }, sent: [{ caption: "x" }], status: "draft", images: {} })?.status, 403);
+  assert.equal(carouselWriteError({ actor: "agent", before, live, toLive: { caption: "x", review: "ready" }, sent: [{ caption: "x", review: "ready" }], status: "draft", images: {} }), null);
+  // A staged write goes to the unpublished changes, as before.
+  assert.equal(carouselWriteError({ actor: "agent", before, live, sent: [{ caption: "x" }], status: "draft", images: {} }), null);
+  // The owner may.
+  assert.equal(carouselWriteError({ actor: "user", before, live, toLive: { caption: "x" }, sent: [{ caption: "x" }], status: "draft", images: {} }), null);
+});

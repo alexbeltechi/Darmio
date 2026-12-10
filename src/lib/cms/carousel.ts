@@ -153,18 +153,25 @@ export function checkCarouselData(
  * yet), approved only by the owner, and each picture a Library image.
  * `before` is the stored post's data (with its unpublished changes), `sent`
  * the cleaned data and pending data of the request that can be stored (a
- * create stores no pending data, so it isn't sent). Returns the HTTP status
- * and what's wrong, or null.
+ * create stores no pending data, so it isn't sent). `live` is the stored
+ * post's live data alone and `toLive` the data this write puts there (none
+ * when it's staged into unpublished changes): an approved live carousel is
+ * checked on its own, so unpublished changes saying "ready" can't hide it.
+ * Returns the HTTP status and what's wrong, or null.
  */
 export function carouselWriteError({
   actor,
   before,
+  live,
+  toLive,
   sent,
   status,
   images,
 }: {
   actor: "agent" | "user";
   before?: Record<string, unknown>;
+  live?: Record<string, unknown>;
+  toLive?: Record<string, unknown>;
   sent: Record<string, unknown>[];
   status: string | undefined;
   /** The Library's kind for each picture id sent: "image", another kind, or missing (undefined). */
@@ -181,6 +188,10 @@ export function carouselWriteError({
   const landings = sent.length ? [...sent.map((d) => [d]), sent] : [[]];
   if (actor === "agent" && landings.some((parts) => Object.assign({}, before ?? {}, ...parts).review === "approved")) {
     return { status: 403, error: 'Only the owner approves a carousel: set review to "ready" and they will see it' };
+  }
+  // The live version on its own: a direct write to an approved one must hand it back as ready.
+  if (actor === "agent" && live && toLive && Object.assign({}, live, toLive).review === "approved") {
+    return { status: 403, error: 'Only the owner approves a carousel: this one is approved, so set review to "ready" to change it' };
   }
   for (const d of sent) {
     for (const [i, slide] of (Array.isArray(d.slides) ? (d.slides as CarouselSlide[]) : []).entries()) {

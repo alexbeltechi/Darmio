@@ -249,19 +249,25 @@ export async function updateEntry(
   let mergedData = existing.data as Record<string, unknown>;
   let pendingData = existing.pendingData as Record<string, unknown> | undefined;
   if (staging) {
-    pendingData = withoutNullNote({ ...existing.data, ...pendingData, ...fields.data });
+    // A cleared review note stays as `reviewNote: null` in the staged data: it's the marker that
+    // deletes the note from live data when the changes are merged (mergeStaged, publishEntry).
+    pendingData = { ...existing.data, ...pendingData, ...fields.data };
     // Edited back to exactly what's live: nothing left to publish.
-    if (JSON.stringify({ ...existing.data, ...pendingData }) === JSON.stringify(existing.data)) pendingData = undefined;
+    if (JSON.stringify(mergeStaged(existing.data, pendingData)) === JSON.stringify(existing.data)) pendingData = undefined;
   } else {
     if (status !== "published" && pendingData) {
-      mergedData = { ...mergedData, ...pendingData };
+      mergedData = mergeStaged(mergedData, pendingData);
       pendingData = undefined;
     }
     if (fields.data) mergedData = { ...mergedData, ...fields.data };
   }
   // The owner clears a carousel's review note with null: the key goes, it isn't stored as null.
   mergedData = withoutNullNote(mergedData);
-  if (pendingData) pendingData = withoutNullNote(pendingData);
+  // A note cleared on the live data must not come back from older staged data.
+  if (!staging && pendingData && fields.data && "reviewNote" in fields.data && fields.data.reviewNote === null) {
+    pendingData = { ...pendingData };
+    delete pendingData.reviewNote;
+  }
   if (pendingUpdate === null) pendingData = undefined;
   else if (pendingUpdate && pendingData) pendingData = { ...pendingData, ...pendingUpdate };
 
@@ -377,6 +383,14 @@ export async function getPublishedEntries(
   });
 }
 
+
+/**
+ * Live data with its staged changes merged in. A staged `reviewNote: null`
+ * (the owner cleared the note) removes the note instead of being stored.
+ */
+export function mergeStaged(live: Record<string, unknown>, staged?: Record<string, unknown>): Record<string, unknown> {
+  return withoutNullNote({ ...live, ...staged });
+}
 
 function withoutNullNote(d: Record<string, unknown>): Record<string, unknown> {
   if (!("reviewNote" in d) || d.reviewNote !== null) return d;

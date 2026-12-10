@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { Entry } from "@/lib/cms/types";
-import { entrySort, withoutPending } from "./entries";
+import { entrySort, mergeStaged, withoutPending } from "./entries";
 
 describe("entrySort", () => {
   it("sorts a schema field such as date where the entry keeps it, in data", () => {
@@ -36,5 +36,17 @@ describe("withoutPending", () => {
   it("doesn't change the stored entry it was given", () => {
     withoutPending(entry);
     assert.ok("reviewNote" in entry.data);
+  });
+});
+
+describe("mergeStaged", () => {
+  const live = { title: "T", review: "approved", reviewNote: { text: "Make it shorter", kind: "change", at: "2026-12-10T00:00:00Z" } };
+  it("clears the live review note when the staged data deletes it", () => {
+    const merged = mergeStaged(live, { title: "Next", review: "approved", reviewNote: null });
+    assert.equal("reviewNote" in merged, false);
+    assert.equal(merged.title, "Next");
+  });
+  it("keeps the live review note when the staged data doesn't mention it", () => {
+    assert.deepEqual(mergeStaged(live, { title: "Next" }).reviewNote, live.reviewNote);
   });
 });

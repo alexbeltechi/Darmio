@@ -1,7 +1,7 @@
 import { getActor } from "@/lib/agent/actor";
 import { getMediaByIds } from "@/lib/cms/media";
 import { carouselWriteError, checkCarouselData, isCarousel, readCarousel, sentSlideMediaIds } from "@/lib/cms/carousel";
-import { listEntries } from "@/lib/db/entries";
+import { listEntries, mergeStaged } from "@/lib/db/entries";
 import type { Entry } from "@/lib/cms/types";
 
 /**
@@ -36,7 +36,7 @@ export async function checkCarouselWrite(
   const staged = body.stage === true && existing?.status === "published" && status === "published";
   // An agent handing back the note it read isn't writing one: only a different note is refused.
   if (getActor(request) === "agent" && existing) {
-    const stored = JSON.stringify((existing.pendingData as Record<string, unknown> | undefined)?.reviewNote ?? (existing.data as Record<string, unknown>).reviewNote);
+    const stored = JSON.stringify(mergeStaged(existing.data as Record<string, unknown>, existing.pendingData as Record<string, unknown> | undefined).reviewNote);
     for (const d of sent) if ("reviewNote" in d && JSON.stringify(d.reviewNote) === stored) delete d.reviewNote;
   }
   const failure = carouselWriteError({

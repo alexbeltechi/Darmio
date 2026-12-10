@@ -264,7 +264,8 @@ export async function getKitConfig(): Promise<{ apiKey: string; form: KitOption 
 
 // ─── The brain (a GitHub repo the planner reads) ────────────────────────────
 // In the hub, not a project's database: the planner is about every project,
-// so one brain serves them all. Keyed by `provider`, like Kit.
+// so one brain serves them all. Its own collection, which the hub keeps when
+// the project sharing its database is deleted (`hub-only.ts`).
 
 interface BrainDoc {
   provider: "brain";
@@ -279,7 +280,7 @@ interface BrainDoc {
 }
 
 async function brainCollection() {
-  return (await getHubDb()).collection<BrainDoc>(Collections.INTEGRATIONS);
+  return (await getHubDb()).collection<BrainDoc>(Collections.BRAIN);
 }
 
 async function getBrainDoc(): Promise<BrainDoc | null> {

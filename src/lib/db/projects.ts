@@ -5,6 +5,7 @@
  * `<hub>-<slug>`. A project can move to its own cluster later; only `dbName`
  * (and a connection string) would change.
  */
+import { dropsWithProject } from "@/lib/db/hub-only";
 import type { Document } from "mongodb";
 import { Collections, forgetProjects, getHubDb, getMongoClient, hubProjects, withoutId, type ProjectRow } from "@/lib/db/mongodb";
 import { SETTINGS_KEY } from "@/lib/db/settings";
@@ -169,8 +170,6 @@ export async function deletableProject(slug: string): Promise<ProjectRow> {
   return row;
 }
 
-/** What the hub keeps when the project living in it is deleted: the install's own records. */
-const HUB_ONLY = new Set<string>([Collections.USERS, Collections.PROJECTS, Collections.PLANNER, "login_attempts", "password_resets"]);
 
 /** Every library item in a project, for removing their files before the project goes. */
 export async function projectMediaItems(row: ProjectRow): Promise<Document[]> {
@@ -193,9 +192,7 @@ export async function removeProject(row: ProjectRow): Promise<void> {
   const db = client.db(row.dbName);
   const inHub = row.dbName === hub.databaseName;
   for (const { name } of await db.listCollections({}, { nameOnly: true }).toArray()) {
-    if (inHub && HUB_ONLY.has(name)) continue;
-    if (name.startsWith("system.")) continue;
-    await db.collection(name).drop();
+    if (dropsWithProject(name, inHub)) await db.collection(name).drop();
   }
   await hub.collection(Collections.PROJECTS).deleteOne({ slug: row.slug });
   forgetProjects();

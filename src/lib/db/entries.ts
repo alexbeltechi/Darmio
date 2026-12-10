@@ -394,9 +394,9 @@ export async function getPublishedEntries(
     .sort({ publishedAt: -1, createdAt: -1 })
     .toArray();
 
-  const own = rawEntries.map((doc) => {
-    return withoutPending(withoutId<Entry>(doc));
-  });
+  // Entries here go into the public site's pages, and from them to the browser:
+  // only what the site shows (no provenance, notes or migration references).
+  const own = rawEntries.map((doc) => publicEntry(withoutId<Entry>(doc)) as Entry);
   if (collection !== "posts") return own;
 
   // A visitor also gets the posts set to Public in projects the site doesn't
@@ -426,7 +426,7 @@ async function publicPostsElsewhere(slug?: string, taken: ReadonlySet<string> = 
         .collection(Collections.ENTRIES)
         .find({ collection: "posts", status: "published", siteVisibility: "public", ...(slug ? { slug } : {}) })
         .toArray();
-      const posts = docs.map((doc) => withoutPending(withoutId<Entry>(doc)));
+      const posts = docs.map((doc) => publicEntry(withoutId<Entry>(doc)) as Entry);
       for (const post of posts) rememberForeignMedia(getEntryMediaIds(post), project.dbName);
       return posts;
     })
@@ -464,7 +464,7 @@ export function publicEntry<T extends Entry>(entry: T): Omit<T, "source" | "meta
  */
 export async function getSitePost(slug: string): Promise<Entry | null> {
   const own = await getEntry("posts", slug);
-  if (own && own.status === "published" && own.siteVisibility !== "private") return withoutPending(own);
+  if (own && own.status === "published" && own.siteVisibility !== "private") return publicEntry(own) as Entry;
   return (await publicPostsElsewhere(slug))[0] ?? null;
 }
 

@@ -109,7 +109,8 @@ export async function POST(request: NextRequest) {
 
     const result = await createUser({ email, name, password, role: "owner" });
     if (result.error) return NextResponse.json({ error: result.error }, { status: 400 });
-    for (const project of clean) await createProject(project);
+    // The first is the site a fresh install shows, so it starts public; any other starts private.
+    for (const [index, project] of clean.entries()) await createProject({ ...project, visibility: index === 0 ? "public" : "private" });
 
     // The first project is the one a request without a project header reads and writes.
     let exampleError: string | undefined;

@@ -36,6 +36,26 @@ async function saveDoc(collection: string, slug: string, entry: Entry) {
   );
 }
 
+/** Fields an entry stores at its top level; any other sort field (the schema's `date`) lives in `data`. */
+// Every key of EntryBase but the two data bags: the record type fails to compile when a field is added and missed here.
+const ENTRY_OWN_KEYS: Record<Exclude<keyof Entry, "data" | "pendingData">, true> = {
+  id: true, schemaVersion: true, collection: true, slug: true, previousSlugs: true, status: true, visibility: true,
+  createdAt: true, updatedAt: true, publishedAt: true, scheduledAt: true, authorId: true, contributors: true,
+  seo: true, source: true, metadata: true, external: true,
+};
+const ENTRY_OWN_FIELDS = new Set<string>(Object.keys(ENTRY_OWN_KEYS));
+
+/**
+ * A stable sort for paging: the field where the entry really keeps it, then `_id`,
+ * so rows that tie (or lack the field) never repeat or vanish between pages.
+ */
+export function entrySort(field: string | undefined, direction: "asc" | "desc" | undefined): { [key: string]: 1 | -1 } {
+  const dir = direction === "asc" ? 1 : -1;
+  const name = field || "createdAt";
+  const path = ENTRY_OWN_FIELDS.has(name) || name.startsWith("data.") ? name : `data.${name}`;
+  return { [path]: dir, _id: dir };
+}
+
 export async function listEntries(
   collection: string,
   options: {
@@ -56,9 +76,7 @@ export async function listEntries(
 
   const total = await entriesCollection.countDocuments(filter);
 
-  const sortField = options.sortField || "createdAt";
-  const sortDir = options.sortDirection === "asc" ? 1 : -1;
-  const sort: { [key: string]: 1 | -1 } = { [sortField]: sortDir as 1 | -1 };
+  const sort = entrySort(options.sortField, options.sortDirection);
 
   const limit = options.limit || 1000;
   const offset = options.offset || 0;

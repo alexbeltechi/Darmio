@@ -81,28 +81,28 @@ export function ReadyForYou() {
   };
 
   return (
-    <section aria-label="Ready for you" className="flex flex-col gap-ds-8 px-5 pb-6">
-      <div className="flex items-center gap-ds-8">
+    <section aria-label="Ready for you" className="flex flex-col gap-2 px-5 pb-6">
+      <div className="flex items-center gap-2">
         <h2 className="text-p text-ds-fg">Ready for you</h2>
         <DsPill variant="highlight">{items.length}</DsPill>
       </div>
-      <ul className="flex flex-col gap-ds-8">
+      <ul className="flex flex-col gap-2">
         {items.map(({ entry, data, carousel }) => {
           const first = carousel.slides[0];
           const picture = first?.mediaId && media[first.mediaId] ? largestImageUrl(media[first.mediaId]) : undefined;
           const title = String(data.title || "Untitled carousel");
           const working = busy === entry.slug;
           return (
-            <li key={entry.id} className="flex flex-col gap-ds-12 rounded-ds-control border border-ds-border p-ds-12 sm:flex-row sm:items-center">
-              <div className="flex min-w-0 flex-1 items-center gap-ds-12">
+            <li key={entry.id} className="flex flex-col gap-3 rounded-ds-control border border-ds-border p-3 sm:flex-row sm:items-center">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
                 <a href={`/admin/posts/${entry.slug}`} className="block size-16 shrink-0 overflow-hidden rounded-ds-control bg-ds-surface ds-focus" aria-label={`Open ${title}`}>
                   {picture ? (
                     <img src={picture} alt="" className="size-full object-cover" />
                   ) : (
-                    <span className="line-clamp-4 block p-ds-4 text-caption text-ds-fg-muted">{first?.headline}</span>
+                    <span className="line-clamp-4 block p-1 text-caption text-ds-fg-muted">{first?.headline}</span>
                   )}
                 </a>
-                <div className="flex min-w-0 flex-col gap-ds-4">
+                <div className="flex min-w-0 flex-col gap-1">
                   <a href={`/admin/posts/${entry.slug}`} className="truncate text-p text-ds-fg ds-focus">
                     {title}
                   </a>
@@ -111,7 +111,7 @@ export function ReadyForYou() {
                   </p>
                 </div>
               </div>
-              <div className="flex gap-ds-8">
+              <div className="flex gap-2">
                 <DsButton variant="primary" loading={working} disabled={busy !== null} onClick={() => answer(entry.slug, { review: "approved" }, "Approved")}>
                   Yes
                 </DsButton>

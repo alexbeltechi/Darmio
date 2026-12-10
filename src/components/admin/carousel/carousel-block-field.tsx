@@ -8,6 +8,9 @@ import type { CarouselData, Entry, MediaItem } from "@/lib/cms/types";
 import { useSiteLook } from "./carousel-editor";
 import { CarouselSlideFrame } from "./carousel-slide";
 
+/** Posts asked for at a time while looking for carousels. */
+const PAGE = 200;
+
 type Found = { id: string; title: string; status: string; carousel: CarouselData };
 
 /**
@@ -23,10 +26,19 @@ export function CarouselBlockField({ carouselId, onPick }: { carouselId: string;
 
   React.useEffect(() => {
     let live = true;
-    fetch("/api/admin/collections/posts/entries?limit=500")
-      .then((res) => res.json())
-      .then((json) => {
-        const entries: Entry[] = json.data ?? [];
+    // Every post, a page at a time, so no carousel is missed however many posts there are.
+    const all = async (): Promise<Entry[]> => {
+      const entries: Entry[] = [];
+      for (let offset = 0; ; offset += PAGE) {
+        const res = await fetch(`/api/admin/collections/posts/entries?limit=${PAGE}&offset=${offset}`);
+        const json = await res.json();
+        const page: Entry[] = json.data ?? [];
+        entries.push(...page);
+        if (page.length < PAGE || entries.length >= (json.total ?? 0)) return entries;
+      }
+    };
+    all()
+      .then((entries) => {
         const list = entries
           .map((e) => ({ e, data: { ...e.data, ...e.pendingData } as Record<string, unknown> }))
           .filter(({ data }) => isCarousel(data))

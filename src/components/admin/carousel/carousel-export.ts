@@ -25,7 +25,7 @@ import {
 } from "@beltechi/parabola";
 import { slugify } from "@/lib/slug";
 import type { CarouselSlideView } from "./carousel-slide";
-import { balancedLines, emphasisWords, lineText, wordText, type EmphasisWord } from "./emphasis";
+import { lineText, paragraphLines, wordText, type EmphasisWord } from "./emphasis";
 
 type Look = { bg: string; fg: string; muted: string; heading: string; body: string; headingWeight: string; bodyWeight: string };
 
@@ -59,13 +59,9 @@ async function loadPicture(url: string): Promise<ImageBitmap> {
 
 type Line = EmphasisWord[];
 
+/** Balanced, as the preview's `text-wrap: balance` sets them, with blank paragraphs kept as `pre-line` keeps them. */
 function wrapLines(ctx: CanvasRenderingContext2D, text: string, two: boolean, max: number): Line[] {
-  const out: Line[] = [];
-  for (const para of text.split("\n")) {
-    // Balanced, as the preview's `text-wrap: balance` sets them.
-    out.push(...balancedLines(emphasisWords(para, two), (line) => ctx.measureText(lineText(line)).width, max));
-  }
-  return out;
+  return paragraphLines(text, two, (line) => ctx.measureText(lineText(line)).width, max);
 }
 
 type Block = { lines: Line[]; size: number; leading: number; font: string; mode: "box" | "bands" | "plain" | "shadow" };
@@ -106,7 +102,9 @@ async function drawSlide(s: DsSocial, look: Look, mode: "light" | "dark", slide:
   const add = (text: string, type: keyof typeof DS_SOCIAL_TYPE, mode: Block["mode"]) => {
     const t = DS_SOCIAL_TYPE[type];
     ctx.font = fontFor(type);
-    const lines = wrapLines(ctx, text.trim(), s.tone === "two", maxText);
+    // A box's 82% includes its padding, as the preview's Hug sets it: the words get what's left inside.
+    if (!text.trim()) return;
+    const lines = wrapLines(ctx, text.trim(), s.tone === "two", mode === "box" ? maxText - gap * 2 : maxText);
     if (lines.length) blocks.push({ lines, size: t.size, leading: t.leading, font: fontFor(type), mode });
   };
   if (picture) {

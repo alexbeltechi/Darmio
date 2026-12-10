@@ -13,7 +13,7 @@ import type { Entry } from "@/lib/cms/types";
 export async function checkCarouselWrite(
   request: Request,
   collection: string,
-  body: { data?: unknown; pendingData?: unknown; status?: string },
+  body: { data?: unknown; pendingData?: unknown; status?: string; stage?: unknown },
   existing?: Entry | null,
 ): Promise<{ data: Record<string, unknown> | undefined; pendingData: unknown } | { error: string; status: number }> {
   const wasCarousel = Boolean(existing) && isCarousel({ ...existing?.data, ...existing?.pendingData });
@@ -31,9 +31,14 @@ export async function checkCarouselWrite(
   const ids = sentSlideMediaIds(sent);
   const found = ids.length ? await getMediaByIds(ids) : [];
   const images = Object.fromEntries(found.map((m) => [m.id, m.mime?.startsWith("image/") ? ("image" as const) : ("other" as const)]));
+  const status = body.status ?? existing?.status;
+  // As updateEntry decides it: `stage` on a published post that stays published writes into its unpublished changes.
+  const staged = body.stage === true && existing?.status === "published" && status === "published";
   const failure = carouselWriteError({
     actor: getActor(request),
     before: existing ? ({ ...existing.data, ...existing.pendingData } as Record<string, unknown>) : undefined,
+    live: existing ? (existing.data as Record<string, unknown>) : undefined,
+    toLive: existing && !staged ? (data.data ?? {}) : undefined,
     sent,
     images,
   });

@@ -98,3 +98,15 @@ test("what a publish would make live is gated: staged ready changes published ar
   assert.equal(carouselMayGoLive({ ...live, ...{ review: "ready" } }), false);
   assert.equal(carouselMayGoLive({ ...live, ...{ caption: "x" } }), true);
 });
+
+test("an approved live carousel can't be changed by an agent behind pending changes that say ready", () => {
+  const live = { kind: "carousel", review: "approved", caption: "live" };
+  const before = { ...live, review: "ready" }; // live with its unpublished changes over it
+  // A direct write to the live data: refused unless it hands the live version back as ready.
+  assert.equal(carouselWriteError({ actor: "agent", before, live, toLive: { caption: "x" }, sent: [{ caption: "x" }], images: {} })?.status, 403);
+  assert.equal(carouselWriteError({ actor: "agent", before, live, toLive: { caption: "x", review: "ready" }, sent: [{ caption: "x", review: "ready" }], images: {} }), null);
+  // A staged write goes to the unpublished changes, as before.
+  assert.equal(carouselWriteError({ actor: "agent", before, live, sent: [{ caption: "x" }], images: {} }), null);
+  // The owner may.
+  assert.equal(carouselWriteError({ actor: "user", before, live, toLive: { caption: "x" }, sent: [{ caption: "x" }], images: {} }), null);
+});

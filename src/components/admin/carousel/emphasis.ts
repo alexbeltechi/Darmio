@@ -71,3 +71,15 @@ export function balancedLines<T>(words: T[], width: (line: T[]) => number, max: 
   }
   return greedyLines(words, width, hi);
 }
+
+/**
+ * Text broken into balanced lines a paragraph at a time, as the preview's
+ * `white-space: pre-line` keeps it: a blank paragraph inside the text
+ * (`First\n\nSecond`) stays an empty line.
+ */
+export function paragraphLines(text: string, two: boolean, width: (line: EmphasisWord[]) => number, max: number): EmphasisWord[][] {
+  return text.split("\n").flatMap((para) => {
+    const words = emphasisWords(para, two);
+    return words.length ? balancedLines(words, width, max) : [[]];
+  });
+}

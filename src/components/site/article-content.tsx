@@ -7,12 +7,8 @@ import { galleryIsFull, READING_WIDTH } from "@/lib/cms/justified-rows";
 import { Gallery } from "@/components/shared/gallery";
 import { FadeInOnScroll } from "@/components/shared/fade-in-on-scroll";
 import { CarouselViewer } from "@/components/site/carousel-viewer";
-import type { DsSocial } from "@beltechi/parabola";
-import type { CarouselShow } from "@/lib/cms/carousel-show";
+import type { ArticleCarousels } from "@/lib/cms/carousel-show";
 import type { Block, GalleryBlock, MediaItem } from "@/lib/cms/types";
-
-/** What a Carousel block draws with: the website's Social rules, the site's name, and each carousel by id. */
-export type ArticleCarousels = { social: DsSocial; name: string; shows: Record<string, CarouselShow> };
 
 interface ArticleContentProps {
   blocks: Block[];

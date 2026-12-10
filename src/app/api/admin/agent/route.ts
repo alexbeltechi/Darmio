@@ -57,7 +57,9 @@ A carousel is a post of slides, drawn by the theme's Social rules (frame, edge, 
        A carousel goes live only once approved: status "published" and /publish are refused (400) until review is approved, so in practice the owner publishes it. On the site its post page shows the slides one at a time (swipe, arrows, keys) with the caption under them; feeds show its first picture.
 - PATCH /collections/posts/entries/{slug}  {"data":{"slides":[...]}} replaces the slides (send them all, with their ids); {"data":{"review":"ready"}} changes only that.
        On a live carousel send "stage":true with your change and review "ready": it waits as unpublished changes for the owner, and the live slides stay as approved. An unstaged change that would leave it live unapproved is refused.
-- In an article, a carousel is a block that points at it by id (never a copy; it shows the carousel as it is now):
+- Replacing or deleting a Library picture that is a slide of an approved carousel (POST /media/{id}/replace, DELETE /media/{id}) gets 403: upload the new picture and set it on the slide instead, with review "ready" (staged if the carousel is live).
+- A carousel is never cross-posted: crosspost is dropped from a carousel's writes, and publishing one posts nowhere.
+- In a post or a page, a carousel is a block that points at it by id (never a copy; it shows the carousel as it is now):
        ::carousel id=<carousel post id>   (as JSON: {"type":"carousel","carouselId":"<id>"})
        On the site the block shows only while that carousel is live; a deleted one shows nothing.
 - Nothing is posted to social networks from here: an approved carousel's slides are exported as PNG by the owner.

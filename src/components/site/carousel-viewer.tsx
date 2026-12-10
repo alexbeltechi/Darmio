@@ -21,6 +21,7 @@ export function CarouselViewer({ show, social, name }: { show: CarouselShow; soc
   const [drag, setDrag] = React.useState(0);
   const track = React.useRef<HTMLDivElement>(null);
   const start = React.useRef<{ x: number; y: number; id: number; moved: boolean; across?: boolean } | null>(null);
+  const reduceMotion = useReducedMotion();
 
   const go = React.useCallback((to: number) => setAt(Math.max(0, Math.min(count - 1, to))), [count]);
 
@@ -36,10 +37,11 @@ export function CarouselViewer({ show, social, name }: { show: CarouselShow; soc
     // Decide once whether this is a swipe across or a scroll down the page.
     if (s.across === undefined && Math.abs(dx) + Math.abs(dy) > 6) {
       s.across = Math.abs(dx) > Math.abs(dy);
+      // Either way it's a drag now, never a click.
+      s.moved = true;
       if (s.across) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     }
     if (!s.across) return;
-    s.moved = true;
     // Past the first or last slide it gives a little, then stops.
     const edge = (at === 0 && dx > 0) || (at === count - 1 && dx < 0);
     setDrag(edge ? dx / 3 : dx);
@@ -52,6 +54,7 @@ export function CarouselViewer({ show, social, name }: { show: CarouselShow; soc
     const dx = e.clientX - s.x;
     setDrag(0);
     if (s.moved) {
+      if (!s.across) return;
       if (dx < -width * TURN_AT) go(at + 1);
       else if (dx > width * TURN_AT) go(at - 1);
       return;
@@ -70,6 +73,12 @@ export function CarouselViewer({ show, social, name }: { show: CarouselShow; soc
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
       go(at - 1);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      go(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      go(count - 1);
     }
   };
 
@@ -103,12 +112,12 @@ export function CarouselViewer({ show, social, name }: { show: CarouselShow; soc
             className="flex"
             style={{
               transform: `translateX(calc(${-at * 100}% + ${drag}px))`,
-              transition: drag ? "none" : "transform 320ms cubic-bezier(0.2, 0.7, 0.2, 1)",
+              transition: drag || reduceMotion ? "none" : "transform 320ms cubic-bezier(0.2, 0.7, 0.2, 1)",
             }}
           >
             {show.slides.map((slide, i) => (
               <div key={slide.id} className="w-full shrink-0" aria-hidden={i !== at}>
-                <CarouselSlideFrame social={social} slide={slide} index={i} count={count} name={name} />
+                <CarouselSlideFrame social={social} slide={slide} index={i} count={count} name={name} lazy={Math.abs(i - at) > 1} />
               </div>
             ))}
           </div>
@@ -124,6 +133,10 @@ export function CarouselViewer({ show, social, name }: { show: CarouselShow; soc
           </>
         )}
       </div>
+      {/* Said to a screen reader as the slide changes. */}
+      <p className="sr-only" aria-live="polite" aria-atomic="true">
+        Slide {at + 1} of {count}
+      </p>
       {count > 1 && (
         <div className="flex items-center justify-center gap-ds-4" aria-hidden>
           {show.slides.map((slide, i) => (
@@ -133,5 +146,18 @@ export function CarouselViewer({ show, social, name }: { show: CarouselShow; soc
       )}
       {show.caption.trim() && <figcaption className="text-p whitespace-pre-line text-ds-fg-muted">{show.caption}</figcaption>}
     </figure>
+  );
+}
+
+/** Whether the viewer asked for less motion: slides then change without sliding. */
+function useReducedMotion(): boolean {
+  return React.useSyncExternalStore(
+    (onChange) => {
+      const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+      query.addEventListener("change", onChange);
+      return () => query.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    () => false,
   );
 }

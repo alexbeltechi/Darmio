@@ -205,3 +205,16 @@ export function sentSlideMediaIds(sent: Record<string, unknown>[]): string[] {
     ),
   ];
 }
+
+/**
+ * The version of a post a Carousel block may show, or null: on the site only
+ * a live, approved carousel (its live version); in the preview any carousel,
+ * with its unpublished changes.
+ */
+export function showableCarousel(entry: { status: string; data: object; pendingData?: object | null }, preview: boolean): Record<string, unknown> | null {
+  const data = (preview ? { ...entry.data, ...entry.pendingData } : entry.data) as Record<string, unknown>;
+  if (!isCarousel(data)) return null;
+  if (!preview && (entry.status !== "published" || !carouselMayGoLive(data))) return null;
+  return data;
+}
+

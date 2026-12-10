@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { carouselMayGoLive, carouselWriteError, checkCarouselData, parseCarouselFields, readCarousel } from "./carousel";
+import { carouselMayGoLive, showableCarousel, carouselWriteError, checkCarouselData, parseCarouselFields, readCarousel } from "./carousel";
 
 test("a carousel's slides get ids and keep their words", () => {
   const out = parseCarouselFields({ kind: "carousel", slides: [{ headline: "One", mediaId: "m1" }, { headline: "Two", line: "under" }] });
@@ -77,4 +77,24 @@ test("an agent can't approve by hiding it behind pending data", () => {
   const approved = { kind: "carousel", review: "approved" };
   assert.equal(carouselWriteError({ actor: "agent", before: approved, sent: [{ caption: "x" }, { review: "ready" }], images: {} })?.status, 403);
   assert.equal(carouselWriteError({ actor: "agent", before: approved, sent: [{ caption: "x", review: "ready" }, { review: "ready" }], images: {} }), null);
+});
+
+test("a Carousel block shows a carousel on the site only while it's live and approved", () => {
+  const live = { status: "published", data: { kind: "carousel", review: "approved", slides: [] } };
+  assert.ok(showableCarousel(live, false));
+  assert.equal(showableCarousel({ ...live, status: "draft" }, false), null);
+  assert.equal(showableCarousel({ ...live, data: { kind: "carousel", review: "ready" } }, false), null);
+  assert.equal(showableCarousel({ ...live, data: { title: "An article" } }, false), null);
+  // Staged changes waiting for a yes don't reach the site, but the preview shows them.
+  const staged = { ...live, pendingData: { review: "ready", caption: "new" } };
+  assert.equal(showableCarousel(staged, false)?.review, "approved");
+  assert.equal(showableCarousel(staged, true)?.caption, "new");
+  assert.ok(showableCarousel({ ...live, status: "draft", data: { kind: "carousel", review: "draft" } }, true));
+});
+
+test("what a publish would make live is gated: staged ready changes published are refused", () => {
+  // publishEntry merges the staged changes into the live data, then updateEntry checks carouselMayGoLive on it.
+  const live = { kind: "carousel", review: "approved" };
+  assert.equal(carouselMayGoLive({ ...live, ...{ review: "ready" } }), false);
+  assert.equal(carouselMayGoLive({ ...live, ...{ caption: "x" } }), true);
 });

@@ -7,7 +7,7 @@ import type { SiteSettings } from "@/lib/db/settings";
 import { safeExternalUrl, type SourceLineSettings } from "@/lib/integrations/types";
 import { ArticleContent } from "@/components/site/article-content";
 import { CarouselViewer } from "@/components/site/carousel-viewer";
-import { carouselBlockIds, carouselShow, loadCarouselShows } from "@/lib/cms/carousel-show";
+import { carouselShow, loadArticleCarousels } from "@/lib/cms/carousel-show";
 import { isCarousel } from "@/lib/cms/carousel";
 import { sitePublishedTheme } from "@/lib/db/settings";
 import { PostGrid } from "@/components/site/post-grid";
@@ -87,7 +87,7 @@ export async function PostView({
   // A carousel post shows its slides; an article's Carousel blocks show the carousels they point at.
   const social = sitePublishedTheme(settings).theme.social;
   const carouselPost = isCarousel(post.data) ? await carouselShow(post, post.data) : null;
-  const carousels = { social, name: settings.siteName, shows: await loadCarouselShows(carouselBlockIds(blocks), preview) };
+  const carousels = await loadArticleCarousels(blocks, preview);
 
   const custom = customPageOf(post.data);
   const wantsCustom = page ? page === "custom" : !custom?.off;

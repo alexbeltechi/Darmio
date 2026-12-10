@@ -153,6 +153,8 @@ export type CarouselSlideView = {
   line?: string;
   /** The picture's address, when the slide has one. */
   picture?: string;
+  /** The picture's alt text from the Library. */
+  alt?: string;
 };
 
 /**
@@ -165,12 +167,15 @@ export function CarouselSlideFrame({
   index,
   count,
   name,
+  lazy = false,
 }: {
   social: DsSocial;
   slide: CarouselSlideView;
   index: number;
   count: number;
   name: string;
+  /** Load the picture only when it's near (a viewer's slides away from the one showing). */
+  lazy?: boolean;
 }) {
   const edge = len(dsSocialEdge(s));
   const across = ACROSS[s.align];
@@ -190,7 +195,16 @@ export function CarouselSlideFrame({
         color: "var(--ds-fg)",
       }}
     >
-      {slide.picture && <img src={slide.picture} alt="" draggable={false} className="absolute inset-0 size-full object-cover" />}
+      {slide.picture && (
+        <img
+          src={slide.picture}
+          alt={slide.alt ?? ""}
+          loading={lazy ? "lazy" : undefined}
+          decoding="async"
+          draggable={false}
+          className="absolute inset-0 size-full object-cover"
+        />
+      )}
       <div className={`absolute flex flex-col ${across}`} style={{ inset: edge }}>
         <div className={`flex min-h-0 w-full flex-1 flex-col ${across} ${anchor}`} style={{ gap: len(DS_SOCIAL_GAP) }}>
           {picture ? (

@@ -1,6 +1,7 @@
 import { getActor } from "@/lib/agent/actor";
 import { getMediaByIds } from "@/lib/cms/media";
-import { carouselWriteError, checkCarouselData, isCarousel, sentSlideMediaIds } from "@/lib/cms/carousel";
+import { carouselWriteError, checkCarouselData, isCarousel, readCarousel, sentSlideMediaIds } from "@/lib/cms/carousel";
+import { listEntries } from "@/lib/db/entries";
 import type { Entry } from "@/lib/cms/types";
 
 /**
@@ -37,5 +38,39 @@ export async function checkCarouselWrite(
     images,
   });
   if (failure) return failure;
-  return { data: data.data, pendingData: pending.data ?? body.pendingData };
+  // A carousel is never cross-posted, so a carousel's write keeps no `crosspost`.
+  const after = { ...existing?.data, ...existing?.pendingData, ...data.data, ...pending.data };
+  const pendingOut = (pending.data ?? body.pendingData) as Record<string, unknown> | undefined;
+  if (isCarousel(after)) return { data: withoutCrosspost(data.data), pendingData: withoutCrosspost(pendingOut) };
+  return { data: data.data, pendingData: pendingOut };
+}
+
+function withoutCrosspost(d: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (!d || !("crosspost" in d)) return d;
+  const rest = { ...d };
+  delete rest.crosspost;
+  return rest;
+}
+
+/**
+ * An agent may not change an approved carousel's pictures behind the owner's
+ * back, as replacing or deleting a Library file would (it follows the file
+ * into every post). Returns the 403 to send when one of these files is a
+ * slide of an approved carousel (live or not), else null. The owner may.
+ */
+export async function agentMediaChangeError(request: Request, mediaIds: string[]): Promise<{ error: string; status: number } | null> {
+  if (getActor(request) !== "agent" || !mediaIds.length) return null;
+  const { entries } = await listEntries("posts", { limit: 100000 });
+  const using = entries.filter((e) =>
+    [e.data, e.pendingData].some((d) => {
+      const data = d as Record<string, unknown> | undefined;
+      return data && isCarousel(data) && data.review === "approved" && readCarousel(data).slides.some((s) => s.mediaId && mediaIds.includes(s.mediaId));
+    }),
+  );
+  if (!using.length) return null;
+  const titles = using.map((e) => `"${String({ ...e.data, ...e.pendingData }.title || e.slug)}"`).join(", ");
+  return {
+    status: 403,
+    error: `This picture is a slide of an approved carousel (${titles}). Only the owner changes an approved carousel: upload the new picture, set it on the slide with review "ready" (stage it if the carousel is live), and the owner approves it.`,
+  };
 }

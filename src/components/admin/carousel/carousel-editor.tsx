@@ -10,6 +10,7 @@
  */
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Download, ImagePlus, Moon, Plus, Sun, Trash2, X } from "lucide-react";
 import {
   DS_FIELDS_CLASS,
@@ -37,7 +38,7 @@ import {
 } from "@beltechi/parabola";
 import { MediaPicker } from "@/components/admin/media-picker";
 import { UnsavedChangesModal } from "@/components/admin/unsaved-changes-modal";
-import { announceSaved } from "@/components/admin/publish/events";
+import { announceSaved, useOnPublished } from "@/components/admin/publish/events";
 import { largestImageUrl } from "@/lib/cms/media-url";
 import {
   CAROUSEL_MAX_SLIDES,
@@ -71,6 +72,7 @@ function useSiteLook(): { theme: DsThemeConfig | null; name: string } {
 }
 
 export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClose?: () => void; onSaved?: (entry: Entry) => void }) {
+  const router = useRouter();
   const { theme, name } = useSiteLook();
   const [entry, setEntry] = React.useState<Entry | null>(null);
   const [draft, setDraft] = React.useState<Draft | null>(null);
@@ -82,6 +84,8 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
   const [exporting, setExporting] = React.useState(false);
   /** Leaving with unsaved edits: where to (a link's address), or "" for Close. Null while not asked. */
   const [leaving, setLeaving] = React.useState<string | null>(null);
+  /** Bumped to load the carousel again, after a publish that left no edits to keep. */
+  const [reloadKey, setReloadKey] = React.useState(0);
 
   React.useEffect(() => {
     let live = true;
@@ -106,9 +110,22 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
     return () => {
       live = false;
     };
-  }, [slug]);
+  }, [slug, reloadKey]);
 
   const dirty = draft !== null && JSON.stringify(draft) !== saved;
+
+  // After a publish that included this carousel it may live under a new slug: saves must follow it, or
+  // they fail with "Entry not found". With no edits to lose, the page reloads at the new address.
+  useOnPublished(({ published }) => {
+    const mine = published.find((p) => p.previousSlug === (entry?.slug ?? slug));
+    if (!mine) return;
+    if (mine.slug !== (entry?.slug ?? slug)) {
+      setEntry((e) => (e ? { ...e, slug: mine.slug } : e));
+      if (!dirty) router.replace(`/admin/posts/${mine.slug}`);
+      return;
+    }
+    if (!dirty) setReloadKey((k) => k + 1);
+  });
 
   // Unsaved edits: the browser asks before a reload, and a link in the admin asks first, as in the article editor.
   React.useEffect(() => {

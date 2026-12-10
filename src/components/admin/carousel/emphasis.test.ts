@@ -42,3 +42,15 @@ test("a blank paragraph inside the text stays an empty line", () => {
   const lines = paragraphLines("First\n\nSecond", true, width, 30);
   assert.deepEqual(lines.map(lineText), ["First", "", "Second"]);
 });
+
+test("a word wider than the line is broken between its characters, as text with no spaces needs", () => {
+  const width = (line: EmphasisWord[]) => lineText(line).length;
+  const lines = paragraphLines("你好世界你好世界你好", true, width, 4);
+  assert.deepEqual(lines.map(lineText), ["你好世界", "你好世界", "你好"]);
+  assert.ok(lines.every((l) => width(l) <= 4));
+  // Words that fit are untouched, and a loud run keeps its colour across the cut.
+  assert.deepEqual(paragraphLines("a bc", true, width, 4).map(lineText), ["a bc"]);
+  const loud = paragraphLines("ab*cdef*", true, width, 3);
+  assert.deepEqual(loud.map(lineText), ["abc", "def"]);
+  assert.deepEqual(loud[1][0], [{ text: "def", loud: true }]);
+});

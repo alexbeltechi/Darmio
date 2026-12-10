@@ -47,7 +47,7 @@ import type { Entry, MediaItem, PostKind } from "@/lib/cms/types";
 import { cn } from "@/lib/utils";
 import { thumbnailUrl } from "@/lib/cms/media-url";
 import { fetchAll } from "@/lib/api/fetch-all";
-import { CAROUSEL_NOT_PUBLISHABLE, CAROUSEL_REVIEW_LABELS, isCarousel, newCarouselData, readCarousel } from "@/lib/cms/carousel";
+import { CAROUSEL_NOT_APPROVED, CAROUSEL_REVIEW_LABELS, carouselMayGoLive, isCarousel, newCarouselData, readCarousel } from "@/lib/cms/carousel";
 
 const ITEMS_PER_PAGE = 40;
 const LIST_HREF = "/admin/posts";
@@ -149,8 +149,8 @@ function PostPills({ entry }: { entry: Entry }) {
   return (
     <>
       {entry.source?.origin === "agent" && <DsPill variant="highlight">{agentName(entry.source.agent)}</DsPill>}
-      {/* A carousel isn't published, so it shows where it is on its way to a yes instead. */}
-      {isCarousel(entry.data) ? (
+      {/* A carousel not yet live shows where it is on its way to a yes. */}
+      {isCarousel(entry.data) && entry.status !== "published" ? (
         <DsPill variant={readCarousel(entry.data).review === "draft" ? "dark" : "light"}>{CAROUSEL_REVIEW_LABELS[readCarousel(entry.data).review]}</DsPill>
       ) : (
         entry.status === "draft" && <DsPill variant="dark">Draft</DsPill>
@@ -471,9 +471,10 @@ export function PostsWorkspace({ children }: { children: React.ReactNode }) {
     try {
       let count = selected.length;
       if (action === "publish") {
-        const carousels = selected.filter((e) => isCarousel({ ...e.data, ...e.pendingData }));
+        // A carousel goes live only once approved: the rest are left out, and said so.
+        const carousels = selected.filter((e) => !carouselMayGoLive({ ...e.data, ...e.pendingData }));
         if (carousels.length > 0) {
-          dsToast(`${carousels.length === 1 ? "A carousel was" : `${carousels.length} carousels were`} left out`, { description: CAROUSEL_NOT_PUBLISHABLE });
+          dsToast(`${carousels.length === 1 ? "A carousel was" : `${carousels.length} carousels were`} left out`, { description: CAROUSEL_NOT_APPROVED });
         }
         const articles = selected.filter((e) => !carousels.includes(e));
         if (articles.length > 0) await publishSlugs(articles.map((e) => e.slug));
@@ -727,8 +728,8 @@ export function PostsWorkspace({ children }: { children: React.ReactNode }) {
                             <DsDropdownItem iconLeft={Copy} onSelect={() => handleDuplicate(entry)}>
                               Duplicate
                             </DsDropdownItem>
-                            {/* A carousel isn't published yet (no slide viewer on the site). */}
-                            {(entry.status === "published" || !isCarousel(entry.data)) && (
+                            {/* A carousel is published only once approved. */}
+                            {(entry.status === "published" || carouselMayGoLive({ ...entry.data, ...entry.pendingData })) && (
                               <DsDropdownItem
                                 iconLeft={entry.status === "published" ? EyeOff : Eye}
                                 onSelect={() => handleToggleStatus(entry)}

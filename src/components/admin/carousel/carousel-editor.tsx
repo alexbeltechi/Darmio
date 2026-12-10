@@ -55,7 +55,7 @@ type Draft = { title: string } & CarouselData;
 const REVIEW_OPTIONS = CAROUSEL_REVIEWS.map((value) => ({ value, label: CAROUSEL_REVIEW_LABELS[value] }));
 
 /** The theme the website wears (published, else the active one) and the site's name, for the signature. */
-function useSiteLook(): { theme: DsThemeConfig | null; name: string } {
+export function useSiteLook(): { theme: DsThemeConfig | null; name: string } {
   const [look, setLook] = React.useState<{ theme: DsThemeConfig | null; name: string }>({ theme: null, name: "" });
   React.useEffect(() => {
     fetch("/api/admin/settings")

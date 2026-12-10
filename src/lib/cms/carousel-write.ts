@@ -34,7 +34,6 @@ export async function checkCarouselWrite(
     actor: getActor(request),
     before: existing ? ({ ...existing.data, ...existing.pendingData } as Record<string, unknown>) : undefined,
     sent,
-    status: body.status ?? existing?.status,
     images,
   });
   if (failure) return failure;

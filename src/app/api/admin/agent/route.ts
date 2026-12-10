@@ -54,9 +54,13 @@ A carousel is a post of slides, drawn by the theme's Social rules (frame, edge, 
        A slide without mediaId sits on the theme's plain colour. headline is short (up to 200 characters), line optional (up to 300). *stars* around a word say it in the second text colour when the theme is two-tone. At most 20 slides; ids are given to slides that have none.
        Every mediaId must be a picture in the Library. caption is up to 2,200 characters. A carousel has at least one slide.
        review: draft (still being made), ready (finished, waiting for the owner), approved (the owner said yes). Only the owner approves: an agent setting approved, or changing an approved carousel without setting review back to ready, gets 403.
-       A carousel can't be published yet (the site has no slide viewer): status "published" and /publish are refused for it.
+       A carousel goes live only once approved: status "published" and /publish are refused (400) until review is approved, so in practice the owner publishes it. On the site its post page shows the slides one at a time (swipe, arrows, keys) with the caption under them; feeds show its first picture.
 - PATCH /collections/posts/entries/{slug}  {"data":{"slides":[...]}} replaces the slides (send them all, with their ids); {"data":{"review":"ready"}} changes only that.
-- Nothing is posted anywhere from here: an approved carousel's slides are exported as PNG by the owner.
+       On a live carousel send "stage":true with your change and review "ready": it waits as unpublished changes for the owner, and the live slides stay as approved. An unstaged change that would leave it live unapproved is refused.
+- In an article, a carousel is a block that points at it by id (never a copy; it shows the carousel as it is now):
+       ::carousel id=<carousel post id>   (as JSON: {"type":"carousel","carouselId":"<id>"})
+       On the site the block shows only while that carousel is live; a deleted one shows nothing.
+- Nothing is posted to social networks from here: an approved carousel's slides are exported as PNG by the owner.
 
 ## Pages
 Pages live at /<slug> and use the same blocks and Markdown as posts. Front matter: title, slug, description, docs (comma-separated doc ids), and the page's format and place:
@@ -131,6 +135,7 @@ The quote.
 ::video media=MEDIA_ID caption="..."
 ::youtube url="https://..." caption="..."
 ::newsletter heading="Get new work by email" text="One email a month." button=Subscribe list=news source=about   (a sign-up form posting to this CMS's POST /api/subscribe; every attribute optional; source defaults to the page's path)
+::carousel id=<carousel post id>   (one carousel, pointed at by id: see Carousels)
 \`\`\`
 - \`<!-- block:ID -->\` keeps a block's identity when writing back; leave it off for new blocks.
 - In a gallery the image text is only a label; edit a file's caption with PATCH /media/{id}.

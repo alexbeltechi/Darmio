@@ -18,9 +18,14 @@ export const CAROUSEL_LINE_MAX = 300;
 /** A caption's limit: Instagram's own. */
 export const CAROUSEL_CAPTION_MAX = 2200;
 
-/** Why a carousel can't go live yet, said wherever publishing is refused. */
-export const CAROUSEL_NOT_PUBLISHABLE =
-  "A carousel can't be published yet: the site has no slide viewer. Approve it and export its PNG slides instead.";
+/** Why a carousel can't go live, said wherever publishing it is refused. */
+export const CAROUSEL_NOT_APPROVED =
+  "A carousel goes live only once the owner has approved it. To change a live one, save the change as unpublished (stage) and the owner approves and publishes it.";
+
+/** A carousel may be live only as approved by the owner. */
+export function carouselMayGoLive(data: Record<string, unknown> | undefined | null): boolean {
+  return !isCarousel(data) || data?.review === "approved";
+}
 
 /** How each state reads in the admin. */
 export const CAROUSEL_REVIEW_LABELS: Record<CarouselReview, string> = {
@@ -149,8 +154,10 @@ export function checkCarouselData(
 
 /**
  * What a write to a post would leave, checked for a carousel's rules before
- * it's saved: slides only on a carousel, never published (no slide viewer
- * yet), approved only by the owner, and each picture a Library image.
+ * it's saved: slides only on a carousel, approved only by the owner, and
+ * each picture a Library image. (Going live only once approved is checked
+ * where it's stored, `lib/db/entries.ts`, so publish, bulk publish and a
+ * schedule all meet it.)
  * `before` is the stored post's data (with its unpublished changes), `sent`
  * the cleaned data and pending data of the request that can be stored (a
  * create stores no pending data, so it isn't sent). Returns the HTTP status
@@ -160,13 +167,11 @@ export function carouselWriteError({
   actor,
   before,
   sent,
-  status,
   images,
 }: {
   actor: "agent" | "user";
   before?: Record<string, unknown>;
   sent: Record<string, unknown>[];
-  status: string | undefined;
   /** The Library's kind for each picture id sent: "image", another kind, or missing (undefined). */
   images: Record<string, "image" | "other" | undefined>;
 }): { status: number; error: string } | null {
@@ -175,7 +180,6 @@ export function carouselWriteError({
   if (!isCarousel(after)) {
     return sentCarouselFields ? { status: 400, error: 'slides and review are only for a carousel (data.kind: "carousel")' } : null;
   }
-  if (status === "published") return { status: 400, error: CAROUSEL_NOT_PUBLISHABLE };
   // Which of the sent objects end up stored depends on the post's state (a draft keeps no separate
   // unpublished changes, for one), so every way they could land is checked: none may be approved.
   const landings = sent.length ? [...sent.map((d) => [d]), sent] : [[]];

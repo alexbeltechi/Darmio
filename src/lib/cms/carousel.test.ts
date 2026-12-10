@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { carouselMayGoLive, showableCarousel, carouselWriteError, checkCarouselData, parseCarouselFields, readCarousel, readReviewNote, carouselSavePayload } from "./carousel";
+import { carouselMayGoLive, showableCarousel, carouselWriteError, checkCarouselData, parseCarouselFields, readCarousel, readReviewNote, carouselSavePayload, echoesStoredNote } from "./carousel";
 
 test("a carousel's slides get ids and keep their words", () => {
   const out = parseCarouselFields({ kind: "carousel", slides: [{ headline: "One", mediaId: "m1" }, { headline: "Two", line: "under" }] });
@@ -146,6 +146,16 @@ test("an agent can't slip past the checks by sending another kind in pending dat
 
 test("saving as approved clears the review note; other saves keep it", () => {
   const note = { text: "Shorter", kind: "change", at: "2026-12-10T00:00:00Z" };
-  assert.equal(carouselSavePayload({ review: "approved", reviewNote: note }).reviewNote, null);
-  assert.deepEqual(carouselSavePayload({ review: "draft", reviewNote: note }).reviewNote, note);
+  assert.equal((carouselSavePayload({ review: "approved", reviewNote: note }) as Record<string, unknown>).reviewNote, null);
+  assert.equal("reviewNote" in carouselSavePayload({ review: "draft", reviewNote: note }), false);
+  assert.equal("reviewNote" in carouselSavePayload({ review: "ready", reviewNote: note }), false);
+});
+
+test("an agent echoing the note it read isn't refused; a different note is", () => {
+  const note = { text: "Shorter", kind: "change", at: "2026-12-10T00:00:00Z" };
+  assert.equal(echoesStoredNote(null, undefined), true);
+  assert.equal(echoesStoredNote(null, null), true);
+  assert.equal(echoesStoredNote(null, note), false);
+  assert.equal(echoesStoredNote({ ...note }, note), true);
+  assert.equal(echoesStoredNote({ ...note, text: "Other" }, note), false);
 });

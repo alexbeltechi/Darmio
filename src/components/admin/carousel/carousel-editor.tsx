@@ -48,6 +48,7 @@ import {
   newCarouselSlide,
   readCarousel,
   carouselSavePayload,
+  withoutReviewNote,
 } from "@/lib/cms/carousel";
 import { CAROUSEL_REVIEWS, type CarouselData, type CarouselReview, type CarouselSlide, type Entry, type MediaItem } from "@/lib/cms/types";
 import { CarouselSlideFrame } from "./carousel-slide";
@@ -176,15 +177,17 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
         // Edits made while the request was out are kept: the saved copy is what was sent, so they stay
         // unsaved, and only the status this save changed is laid over them.
         const base = draft;
-        setDraft((current) => (current === base || !current ? next : next.review !== base?.review ? { ...current, review: next.review } : current));
-        setSaved(JSON.stringify(next));
+        // The review note read at load is dropped: approving cleared it, and the editor never sends one.
+        const kept = withoutReviewNote(next) as Draft;
+        setDraft((current) => (current === base || !current ? kept : next.review !== base?.review ? { ...withoutReviewNote(current), review: next.review } as Draft : current));
+        setSaved(JSON.stringify(kept));
         announceSaved();
         onSaved?.(json.data);
         // Published under a new slug while edits were open: once they're saved, the address follows. Not
         // while the owner has typed more during the save: the page reloads at the new address and would
         // drop it, so the next save moves it (its saves already go to the new slug).
         const typed = draftRef.current;
-        const untouched = !typed || JSON.stringify({ ...typed, review: next.review }) === JSON.stringify(next);
+        const untouched = !typed || JSON.stringify({ ...withoutReviewNote(typed), review: next.review }) === JSON.stringify(kept);
         if (json.data.slug !== slug && untouched) router.replace(`/admin/posts/${json.data.slug}`);
         return true;
       } catch (error) {

@@ -64,11 +64,30 @@ export function readReviewNote(data: Record<string, unknown>): CarouselReviewNot
 }
 
 /**
- * What the editor sends when it saves. Approving is the owner's yes, so it clears any earlier review
- * note (`reviewNote: null`, deleted from live data when the staged changes merge). Other saves go as they are.
+ * What the editor sends when it saves. The review note is the owner's answer, written from Home or by
+ * approving: the editor never sends the one it read (it may be stale, and would bring a cleared note
+ * back). Approving clears it (`reviewNote: null`, deleted from live data when the staged changes merge).
  */
-export function carouselSavePayload<T extends { review?: unknown }>(data: T): T | (T & { reviewNote: null }) {
-  return data.review === "approved" ? { ...data, reviewNote: null } : data;
+export function carouselSavePayload<T extends { review?: unknown }>(data: T): Omit<T, "reviewNote"> | (Omit<T, "reviewNote"> & { reviewNote: null }) {
+  const { reviewNote: _stale, ...rest } = data as T & { reviewNote?: unknown };
+  void _stale;
+  return data.review === "approved" ? { ...rest, reviewNote: null } : rest;
+}
+
+/** The editor's copy of a carousel without the review note it read: that note is only ever cleared from here, never kept. */
+export function withoutReviewNote<T extends object>(data: T): Omit<T, "reviewNote"> {
+  const { reviewNote: _note, ...rest } = data as T & { reviewNote?: unknown };
+  void _note;
+  return rest;
+}
+
+/**
+ * An agent handing back the note it read isn't writing one. Agents read the staged copy, where a
+ * cleared note shows as null, so null matches a note that's gone; anything else must equal the stored note.
+ */
+export function echoesStoredNote(sent: unknown, stored: unknown): boolean {
+  if (sent === null) return stored === undefined || stored === null;
+  return JSON.stringify(sent) === JSON.stringify(stored);
 }
 
 /** A stored carousel's own fields, cleaned for the editor: anything missing is filled in. */

@@ -73,13 +73,42 @@ export function balancedLines<T>(words: T[], width: (line: T[]) => number, max: 
 }
 
 /**
+ * A word wider than `max`, cut between its characters into pieces that each fit
+ * (a single character wider than `max` stays alone). Text with no spaces, such as
+ * Chinese or Japanese, has no other place to break. A word that fits comes back as is.
+ */
+export function splitWideWord(word: EmphasisWord, width: (line: EmphasisWord[]) => number, max: number): EmphasisWord[] {
+  if (width([word]) <= max) return [word];
+  const pieces: EmphasisWord[] = [];
+  let piece: EmphasisWord = [];
+  const push = (c: string, loud: boolean) => {
+    const last = piece[piece.length - 1];
+    if (last && last.loud === loud) last.text += c;
+    else piece.push({ text: c, loud });
+  };
+  for (const run of word) {
+    for (const c of run.text) {
+      const before = piece.map((r) => ({ ...r }));
+      push(c, run.loud);
+      if (before.length && width([piece]) > max) {
+        pieces.push(before);
+        piece = [];
+        push(c, run.loud);
+      }
+    }
+  }
+  if (piece.length) pieces.push(piece);
+  return pieces;
+}
+
+/**
  * Text broken into balanced lines a paragraph at a time, as the preview's
  * `white-space: pre-line` keeps it: a blank paragraph inside the text
  * (`First\n\nSecond`) stays an empty line.
  */
 export function paragraphLines(text: string, two: boolean, width: (line: EmphasisWord[]) => number, max: number): EmphasisWord[][] {
   return text.split("\n").flatMap((para) => {
-    const words = emphasisWords(para, two);
+    const words = emphasisWords(para, two).flatMap((w) => splitWideWord(w, width, max));
     return words.length ? balancedLines(words, width, max) : [[]];
   });
 }

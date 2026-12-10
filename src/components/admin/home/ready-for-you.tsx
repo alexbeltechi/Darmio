@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { DsButton, DsDialog, DsDialogActions, DsDialogCancel, DsField, DsPill, DsTextarea, dsToast } from "@beltechi/parabola";
 import { CAROUSEL_REVIEW_NOTE_MAX, isCarousel, readCarousel } from "@/lib/cms/carousel";
+import { fetchAll } from "@/lib/api/fetch-all";
 import { largestImageUrl } from "@/lib/cms/media-url";
 import type { CarouselData, Entry, MediaItem } from "@/lib/cms/types";
 import { formatChangedAt } from "@/lib/utils";
@@ -18,7 +19,7 @@ import { formatChangedAt } from "@/lib/utils";
  */
 type Ready = { entry: Entry; data: Record<string, unknown>; carousel: CarouselData };
 
-const LIST_URL = "/api/admin/collections/posts/entries?limit=1000";
+const LIST_URL = "/api/admin/collections/posts/entries";
 
 export function ReadyForYou() {
   const [items, setItems] = useState<Ready[]>([]);
@@ -28,8 +29,8 @@ export function ReadyForYou() {
 
   const load = useCallback(async () => {
     try {
-      const json = await (await fetch(LIST_URL)).json();
-      const ready: Ready[] = ((json.data ?? []) as Entry[])
+      // Every page, so a ready carousel past the first thousand posts still reaches the owner.
+      const ready: Ready[] = (await fetchAll<Entry>(LIST_URL))
         .map((entry) => ({ entry, data: { ...entry.data, ...entry.pendingData } as Record<string, unknown> }))
         .filter(({ data }) => isCarousel(data) && data.review === "ready")
         .map((r) => ({ ...r, carousel: readCarousel(r.data) }))

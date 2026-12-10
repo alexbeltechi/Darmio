@@ -183,8 +183,17 @@ export function carouselWriteError({
   images: Record<string, "image" | "other" | undefined>;
 }): { status: number; error: string } | null {
   const after = Object.assign({}, before ?? {}, ...sent) as Record<string, unknown>;
+  // A carousel by what's stored (live or unpublished) as well as by what's sent, so a sent `kind` can't talk it out of the checks.
+  const stored = isCarousel(live) || isCarousel(before);
+  if (actor === "agent" && stored && sent.some((d) => "kind" in d && d.kind !== "carousel")) {
+    return { status: 403, error: "An agent can't change a carousel into another kind of post" };
+  }
+  // The live version on its own: a direct write to an approved one must hand it back as ready.
+  if (actor === "agent" && stored && live && toLive && Object.assign({}, live, toLive).review === "approved") {
+    return { status: 403, error: 'Only the owner approves a carousel: this one is approved, so set review to "ready" to change it' };
+  }
   const sentCarouselFields = sent.some((d) => "slides" in d || "review" in d);
-  if (!isCarousel(after)) {
+  if (!stored && !isCarousel(after)) {
     return sentCarouselFields ? { status: 400, error: 'slides and review are only for a carousel (data.kind: "carousel")' } : null;
   }
   // Which of the sent objects end up stored depends on the post's state (a draft keeps no separate
@@ -192,10 +201,6 @@ export function carouselWriteError({
   const landings = sent.length ? [...sent.map((d) => [d]), sent] : [[]];
   if (actor === "agent" && landings.some((parts) => Object.assign({}, before ?? {}, ...parts).review === "approved")) {
     return { status: 403, error: 'Only the owner approves a carousel: set review to "ready" and they will see it' };
-  }
-  // The live version on its own: a direct write to an approved one must hand it back as ready.
-  if (actor === "agent" && live && toLive && Object.assign({}, live, toLive).review === "approved") {
-    return { status: 403, error: 'Only the owner approves a carousel: this one is approved, so set review to "ready" to change it' };
   }
   for (const d of sent) {
     for (const [i, slide] of (Array.isArray(d.slides) ? (d.slides as CarouselSlide[]) : []).entries()) {

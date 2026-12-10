@@ -110,3 +110,17 @@ test("an approved live carousel can't be changed by an agent behind pending chan
   // The owner may.
   assert.equal(carouselWriteError({ actor: "user", before, live, toLive: { caption: "x" }, sent: [{ caption: "x" }], images: {} }), null);
 });
+
+test("an agent can't slip past the checks by sending another kind in pending data", () => {
+  // An approved, published carousel with pending changes; the exact payload: data {caption}, pendingData {kind: "article"}, no stage.
+  const live = { kind: "carousel", review: "approved" };
+  const before = { ...live, caption: "pending" };
+  const sent = [{ caption: "x" }, { kind: "article" }];
+  const out = carouselWriteError({ actor: "agent", before, live, toLive: { caption: "x" }, sent, status: "published", images: {} });
+  assert.equal(out?.status, 403);
+  // Changing the kind alone is refused too, even when the carousel isn't approved.
+  const ready = { kind: "carousel", review: "ready" };
+  assert.equal(carouselWriteError({ actor: "agent", before: ready, live: ready, toLive: { kind: "article" }, sent: [{ kind: "article" }], status: "draft", images: {} })?.status, 403);
+  // The owner may turn it into an article.
+  assert.equal(carouselWriteError({ actor: "user", before: ready, live: ready, toLive: { kind: "article" }, sent: [{ kind: "article" }], status: "draft", images: {} }), null);
+});

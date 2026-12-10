@@ -219,7 +219,10 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
     setSlides(slides.filter((s) => s.id !== current.id));
     setPicked(Math.max(0, at - 1));
   };
-  const setReview = (review: CarouselReview) => save({ ...draft, review });
+  const setReview = (review: CarouselReview) => {
+    if (saving) return;
+    save({ ...draft, review });
+  };
 
   const exportPngs = async (mode: "light" | "dark") => {
     setExporting(true);
@@ -352,7 +355,7 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
           </DsField>
           <DsField label="Status">
             {/* Saves at once, like the button in the top bar, with any other edits. */}
-            <DsSelect options={REVIEW_OPTIONS} value={draft.review} onValueChange={(v) => setReview(v as CarouselReview)} />
+            <DsSelect options={REVIEW_OPTIONS} value={draft.review} disabled={saving} onValueChange={(v) => setReview(v as CarouselReview)} />
           </DsField>
         </div>
       </div>

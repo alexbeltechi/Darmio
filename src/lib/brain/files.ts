@@ -22,6 +22,7 @@ export const BRAIN_FILE_CACHE_MS = 60_000;
 export type BrainFileResult =
   | { state: "ok"; content: string }
   | { state: "missing" }
+  | { state: "denied" }
   | { state: "error"; message: string };
 
 const API = "https://api.github.com";
@@ -48,8 +49,10 @@ export async function readBrainFile(config: BrainConfig, path: BrainFilePath): P
     });
     if (res.status === 404) {
       result = { state: "missing" };
+    } else if (res.status === 401 || res.status === 403) {
+      return { state: "denied" };
     } else if (!res.ok) {
-      result = { state: "error", message: `GitHub answered ${res.status}` };
+      return { state: "error", message: `GitHub answered ${res.status}` };
     } else {
       const json = (await res.json()) as { content?: string; encoding?: string; type?: string };
       result =
@@ -60,11 +63,11 @@ export async function readBrainFile(config: BrainConfig, path: BrainFilePath): P
   } catch {
     return { state: "error", message: "Couldn't reach GitHub" };
   }
-  cache.set(key, { at: Date.now(), result });
+  if (result.state === "ok") cache.set(key, { at: Date.now(), result });
   return result;
 }
 
 /** The page on GitHub where a file is edited. */
 export function brainEditUrl(repo: string, path: BrainFilePath): string {
-  return `https://github.com/${repo}/edit/main/${path}`;
+  return `https://github.com/${repo}/edit/HEAD/${path}`;
 }

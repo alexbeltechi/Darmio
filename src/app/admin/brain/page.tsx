@@ -37,17 +37,27 @@ export default async function BrainPage() {
             <section key={path} className="flex flex-col gap-ds-16">
               <div className="flex items-baseline gap-ds-16">
                 <h2 className="min-w-0 flex-1 text-h3 text-ds-fg">{title}</h2>
-                <a
-                  href={brainEditUrl(config.repo, path)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-small text-ds-fg-muted underline"
-                >
-                  Edit on GitHub
-                </a>
+                {result.state !== "missing" && (
+                  <a
+                    href={brainEditUrl(config.repo, path)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-small text-ds-fg-muted underline"
+                  >
+                    Edit on GitHub
+                  </a>
+                )}
               </div>
               {result.state === "ok" ? (
                 <MarkdownView source={result.content} />
+              ) : result.state === "denied" ? (
+                <p className="text-p text-ds-fg-muted">
+                  The key can&apos;t read the brain: reconnect it in{" "}
+                  <Link href="/admin/settings#integrations" className="underline">
+                    Settings › Integrations › Brain
+                  </Link>
+                  .
+                </p>
               ) : (
                 <p className="text-p text-ds-fg-muted">
                   {result.state === "missing" ? `${path} isn't in the brain repo.` : `Couldn't read ${path}: ${result.message}.`}

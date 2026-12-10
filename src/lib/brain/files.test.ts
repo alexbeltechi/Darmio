@@ -35,6 +35,14 @@ describe("readBrainFile", () => {
     assert.deepEqual(await readBrainFile(config, "bets.md"), { state: "missing" });
   });
 
+  it("says denied for 401 and 403, and does not cache it", async () => {
+    mock(401, {});
+    assert.deepEqual(await readBrainFile(config, "bets.md"), { state: "denied" });
+    mock(403, {});
+    assert.deepEqual(await readBrainFile(config, "bets.md"), { state: "denied" });
+    assert.equal(calls.length, 2);
+  });
+
   it("reports other failures as an error", async () => {
     mock(500, {});
     assert.equal((await readBrainFile(config, "bets.md")).state, "error");
@@ -51,6 +59,6 @@ describe("readBrainFile", () => {
 describe("BRAIN_FILES", () => {
   it("lists four files and builds an edit link", () => {
     assert.equal(BRAIN_FILES.length, 4);
-    assert.equal(brainEditUrl("me/brain", "me/values.md"), "https://github.com/me/brain/edit/main/me/values.md");
+    assert.equal(brainEditUrl("me/brain", "me/values.md"), "https://github.com/me/brain/edit/HEAD/me/values.md");
   });
 });

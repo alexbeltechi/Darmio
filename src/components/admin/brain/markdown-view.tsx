@@ -33,6 +33,10 @@ function inline(tokens: Token[] | undefined): React.ReactNode[] {
           <span key={i}>{inline(link.tokens)}</span>
         );
       }
+      case "escape":
+        return <React.Fragment key={i}>{(t as Tokens.Escape).text}</React.Fragment>;
+      case "checkbox":
+        return <span key={i}>{(t as { checked: boolean }).checked ? "☑ " : "☐ "}</span>;
       case "text": {
         const text = t as Tokens.Text;
         return <React.Fragment key={i}>{text.tokens ? inline(text.tokens) : text.text}</React.Fragment>;
@@ -48,8 +52,36 @@ function blocks(tokens: Token[]): React.ReactNode[] {
     switch (t.type) {
       case "heading": {
         const h = t as Tokens.Heading;
-        const cls = h.depth <= 2 ? "text-h3 text-ds-fg" : "text-p font-medium text-ds-fg";
-        return <h3 key={i} className={cls}>{inline(h.tokens)}</h3>;
+        return h.depth <= 2 ? (
+          <h3 key={i} className="text-h3 text-ds-fg">{inline(h.tokens)}</h3>
+        ) : (
+          <h4 key={i} className="text-p font-medium text-ds-fg">{inline(h.tokens)}</h4>
+        );
+      }
+      case "table": {
+        const table = t as Tokens.Table;
+        return (
+          <div key={i} className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-small text-ds-fg">
+              <thead>
+                <tr>
+                  {table.header.map((c, j) => (
+                    <th key={j} className="border-b border-ds-border px-ds-8 py-ds-4 font-medium">{inline(c.tokens)}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {table.rows.map((row, r) => (
+                  <tr key={r}>
+                    {row.map((c, j) => (
+                      <td key={j} className="border-b border-ds-border px-ds-8 py-ds-4 align-top">{inline(c.tokens)}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
       }
       case "paragraph":
         return <p key={i} className="text-p text-ds-fg">{inline((t as Tokens.Paragraph).tokens)}</p>;
@@ -57,7 +89,20 @@ function blocks(tokens: Token[]): React.ReactNode[] {
         return <p key={i} className="text-p text-ds-fg">{inline([t])}</p>;
       case "list": {
         const list = t as Tokens.List;
-        const items = list.items.map((item, j) => <li key={j}>{blocks(item.tokens)}</li>);
+        const items = list.items.map((item, j) => {
+          // A task item keeps its box on the same line as its text.
+          const box = item.tokens.find((x) => x.type === "checkbox") as { checked: boolean } | undefined;
+          const rest = item.tokens.filter((x) => x.type !== "checkbox");
+          const first = rest[0];
+          const lead = box && first?.type === "text" ? inline([first]) : null;
+          return (
+            <li key={j}>
+              {box && <span>{box.checked ? "☑ " : "☐ "}</span>}
+              {lead ?? null}
+              {blocks(lead ? rest.slice(1) : rest)}
+            </li>
+          );
+        });
         return list.ordered ? (
           <ol key={i} className="list-decimal pl-5 text-p text-ds-fg">{items}</ol>
         ) : (

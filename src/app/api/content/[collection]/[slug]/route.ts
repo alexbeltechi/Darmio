@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getEntry, getSitePost, withoutPending } from "@/lib/db/entries";
+import { getEntry, getSitePost, publicEntry } from "@/lib/db/entries";
 import { getCollection } from "@/lib/cms/schema";
 
 export async function GET(
@@ -28,7 +28,7 @@ export async function GET(
     return NextResponse.json({ error: "Entry not found" }, { status: 404 });
   }
 
-  return NextResponse.json({ data: withoutPending(entry) });
+  return NextResponse.json({ data: publicEntry(entry) });
 }
 
 

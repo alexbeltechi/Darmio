@@ -9,6 +9,7 @@ import type { Db } from "mongodb";
  */
 
 import { storedBytes } from "@/lib/cms/stored-bytes";
+import { foreignMediaByDb } from "@/lib/db/foreign-media";
 import { getDb, getMongoClient, getSiteView, Collections, withoutId } from "@/lib/db/mongodb";
 import type { MediaItem } from "@/lib/cms/types";
 import { withSchemaVersion } from "@/lib/cms/schema-version";
@@ -98,16 +99,16 @@ export async function getMediaByIds(ids: string[]): Promise<MediaItem[]> {
   const mediaMap = new Map(docs.map((doc) => [doc.id as string, withoutId<MediaItem>(doc)]));
 
   // A visitor's feed can carry a post set to Public in a project the site
-  // doesn't show: its pictures are in that project's library.
+  // doesn't show: only the media such posts reference, from their own project.
   const missing = ids.filter((id) => !mediaMap.has(id));
-  if (missing.length > 0) {
-    const view = await getSiteView();
-    if (view && view.others.length > 0) {
+  if (missing.length > 0 && (await getSiteView())) {
+    const byDb = foreignMediaByDb(missing);
+    if (byDb.size > 0) {
       const client = await getMongoClient();
-      for (const project of view.others) {
-        const found = await client.db(project.dbName).collection(Collections.MEDIA).find({ id: { $in: missing } }).toArray();
-        for (const doc of found) if (!mediaMap.has(doc.id as string)) mediaMap.set(doc.id as string, withoutId<MediaItem>(doc));
-      }
+      const found = await Promise.all(
+        [...byDb].map(([dbName, dbIds]) => client.db(dbName).collection(Collections.MEDIA).find({ id: { $in: dbIds } }).toArray())
+      );
+      for (const doc of found.flat()) mediaMap.set(doc.id as string, withoutId<MediaItem>(doc));
     }
   }
 

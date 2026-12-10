@@ -4,6 +4,8 @@
  * Replaces file-based storage with MongoDB for content entries
  */
 
+import { getEntryMediaIds } from "@/lib/cms/entry-media";
+import { rememberForeignMedia } from "@/lib/db/foreign-media";
 import { getDb, getMongoClient, getSiteView, Collections, withoutId } from "@/lib/db/mongodb";
 import { parsePostVisibility, type PostVisibility } from "@/lib/cms/projects";
 import type { ContentSource, Entry, EntryStatus } from "@/lib/cms/types";
@@ -44,6 +46,21 @@ async function saveDoc(collection: string, slug: string, entry: Entry) {
   );
 }
 
+const globalWithIndexes = global as typeof globalThis & { _darmioSiteIndexes?: Set<string> };
+
+/** The index the public site's post reads use, made once per database, and never in a way that fails a read. */
+async function ensureSiteIndex(db: Awaited<ReturnType<typeof getDb>>) {
+  const done = (globalWithIndexes._darmioSiteIndexes ??= new Set());
+  if (done.has(db.databaseName)) return;
+  done.add(db.databaseName);
+  try {
+    await db.collection(Collections.ENTRIES).createIndex({ collection: 1, status: 1, siteVisibility: 1 });
+  } catch (error) {
+    done.delete(db.databaseName);
+    console.error("Couldn't make the site's index:", error);
+  }
+}
+
 export async function listEntries(
   collection: string,
   options: {
@@ -52,6 +69,8 @@ export async function listEntries(
     offset?: number;
     sortField?: string;
     sortDirection?: "asc" | "desc";
+    /** For the public site: leave out posts set to Private. */
+    onSite?: boolean;
   } = {}
 ): Promise<{ entries: Entry[]; total: number }> {
   const db = await getDb();
@@ -60,6 +79,10 @@ export async function listEntries(
   const filter: Record<string, unknown> = { collection };
   if (options.status) {
     filter.status = options.status;
+  }
+  if (options.onSite && collection === "posts") {
+    filter.siteVisibility = { $ne: "private" };
+    await ensureSiteIndex(db);
   }
 
   const total = await entriesCollection.countDocuments(filter);
@@ -361,7 +384,10 @@ export async function getPublishedEntries(
     filter.collection = collection;
   }
   // A post set to Private stays off the site, whatever its project is.
-  if (collection === "posts") filter.siteVisibility = { $ne: "private" };
+  if (collection === "posts") {
+    filter.siteVisibility = { $ne: "private" };
+    await ensureSiteIndex(db);
+  }
 
   const rawEntries = await entriesCollection
     .find(filter)
@@ -375,7 +401,7 @@ export async function getPublishedEntries(
 
   // A visitor also gets the posts set to Public in projects the site doesn't
   // show, in the same list, with nothing to say where they come from.
-  const elsewhere = await publicPostsElsewhere();
+  const elsewhere = await publicPostsElsewhere(undefined, new Set(own.map((post) => post.slug)));
   if (elsewhere.length === 0) return own;
   const byDate = (entry: Entry) => entry.publishedAt || entry.createdAt;
   return [...own, ...elsewhere].sort((a, b) => byDate(b).localeCompare(byDate(a)));
@@ -383,11 +409,13 @@ export async function getPublishedEntries(
 
 /**
  * The published posts set to Public in the projects the site doesn't show,
- * for a visitor (none for anyone else). Their media and categories belong to
- * their own project: media is found through `getMediaByIds`, categories are
- * simply not known here, so such a post sits in no category.
+ * for a visitor (none for anyone but a visitor). Their categories belong to
+ * their own project and are simply not known here, so such a post sits in no
+ * category. Their pictures are found in their own project's library only
+ * (`rememberForeignMedia`). A slug the shown project, or an earlier project,
+ * already uses is left out, so every card opens its own post.
  */
-async function publicPostsElsewhere(slug?: string): Promise<Entry[]> {
+async function publicPostsElsewhere(slug?: string, taken: ReadonlySet<string> = new Set()): Promise<Entry[]> {
   const view = await getSiteView();
   if (!view || view.others.length === 0) return [];
   const client = await getMongoClient();
@@ -398,10 +426,35 @@ async function publicPostsElsewhere(slug?: string): Promise<Entry[]> {
         .collection(Collections.ENTRIES)
         .find({ collection: "posts", status: "published", siteVisibility: "public", ...(slug ? { slug } : {}) })
         .toArray();
-      return docs.map((doc) => withoutPending(withoutId<Entry>(doc)));
+      const posts = docs.map((doc) => withoutPending(withoutId<Entry>(doc)));
+      for (const post of posts) rememberForeignMedia(getEntryMediaIds(post), project.dbName);
+      return posts;
     })
   );
-  return lists.flat();
+  return firstOfEachSlug(lists, taken);
+}
+
+/** Posts from several projects in one list: a slug already in `taken`, or in an earlier list, is dropped. */
+export function firstOfEachSlug<T extends { slug: string }>(lists: T[][], taken: ReadonlySet<string> = new Set()): T[] {
+  const seen = new Set(taken);
+  const out: T[] = [];
+  for (const post of lists.flat()) {
+    if (seen.has(post.slug)) continue;
+    seen.add(post.slug);
+    out.push(post);
+  }
+  return out;
+}
+
+/**
+ * An entry as a visitor may read it in JSON: only what the site itself shows.
+ * Where it came from (`source`), the maker's notes (`metadata`), migration
+ * references (`external`), old slugs and unpublished edits stay out.
+ */
+export function publicEntry<T extends Entry>(entry: T): Omit<T, "source" | "metadata" | "external" | "previousSlugs" | "pendingData"> {
+  const rest = { ...entry } as Record<string, unknown>;
+  for (const key of ["source", "metadata", "external", "previousSlugs", "pendingData"]) delete rest[key];
+  return rest as Omit<T, "source" | "metadata" | "external" | "previousSlugs" | "pendingData">;
 }
 
 /**

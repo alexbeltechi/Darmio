@@ -58,7 +58,7 @@ import { thumbnailUrl } from "@/lib/cms/media-url";
 import { usePostDelete } from "@/components/admin/posts/post-delete-dialog";
 import { PostVisibilityField } from "@/components/admin/posts/post-visibility-field";
 import { useCurrentProject } from "@/components/admin/use-current-project";
-import type { PostVisibility } from "@/lib/cms/projects";
+import { effectivePostVisibility, type PostVisibility } from "@/lib/cms/projects";
 
 /** Every new post starts with an empty gallery and an empty text block. */
 function starterBlocks(mediaIds: string[] = []): Block[] {
@@ -1070,15 +1070,18 @@ export function PostEditorForm({
             onUrlChange={setSourceUrl}
           />
 
-          <CrosspostFields
-            value={crosspost}
-            syndication={syndication}
-            connections={connections}
-            isPublished={entry?.status === "published"}
-            retrying={retryingSyndication}
-            onChange={setCrosspost}
-            onRetry={retrySyndication}
-          />
+          {/* A private post isn't announced elsewhere: its link would lead nowhere. */}
+          {effectivePostVisibility({ siteVisibility }, currentProject?.project.visibility ?? "public") !== "private" && (
+            <CrosspostFields
+              value={crosspost}
+              syndication={syndication}
+              connections={connections}
+              isPublished={entry?.status === "published"}
+              retrying={retryingSyndication}
+              onChange={setCrosspost}
+              onRetry={retrySyndication}
+            />
+          )}
         </div>
 
         <DsDivider className="mx-5 w-auto" />

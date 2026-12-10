@@ -98,6 +98,7 @@ with `update`, never in the copy first.
 | A field with a fixed set of values | An `as const` list beside the type in `src/lib/cms/types.ts` (`GALLERY_LAYOUTS`); agent input is checked against it and rejected with the allowed values, never cast | |
 | Writing a stored thing (entry, category, media, settings, doc) | A new row goes through `withSchemaVersion` (`@/lib/cms/schema-version`); an edit never sets `schemaVersion` | |
 | Changing a stored shape | Raise `SCHEMA_VERSION` and add a step to `MIGRATIONS` (`src/lib/cms/schema-version.ts`) that leaves a thing already in the new shape as it is; an import runs `migrateStored` on everything it brings in | |
+| Reading or writing the brain (the GitHub repo Home's planner shows) | `src/lib/brain/github.ts` with the config from `getBrainConfig()`; the format and every line change in `src/lib/brain/milestones.ts`. Server only: the token never reaches the browser, and a write changes one line of a description | |
 | A test | `node:test` in a `*.test.ts` beside the code, run by `npm test` (part of verify); invented data only, never a database | |
 | Leaving a field out | `const { secret, ...rest } = obj` (lint allows the unused name) | |
 

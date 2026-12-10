@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { handleDatabaseError, isDatabaseError } from "@/lib/api/error-handler";
 import { deletableProject, projectMediaItems, removeProject, toSummary, updateProject } from "@/lib/db/projects";
@@ -6,14 +7,16 @@ import { withoutId } from "@/lib/db/mongodb";
 import type { MediaItem } from "@/lib/cms/types";
 
 /**
- * Rename a project (its site too), change its brain, or replace its plan:
- * `{ name?, brain?, plan? }` (an empty brain removes it; a plan is sent whole).
+ * Rename a project (its site too), change its brain, make it public or private, or replace its plan:
+ * `{ name?, brain?, visibility?, plan? }` (an empty brain removes it; a plan is sent whole).
  */
 export async function PATCH(request: NextRequest, context: { params: Promise<{ slug: string }> }) {
   try {
     const { slug } = await context.params;
     const body = await request.json();
-    const project = await updateProject(slug, { name: body.name, brain: body.brain, plan: body.plan });
+    const project = await updateProject(slug, { name: body.name, brain: body.brain, plan: body.plan, visibility: body.visibility });
+    // Which project the site shows may have changed: its cached pages are stale.
+    if (body.visibility !== undefined) revalidatePath("/", "layout");
     return NextResponse.json({ data: toSummary(project) });
   } catch (error) {
     if (isDatabaseError(error)) return handleDatabaseError(error);

@@ -114,6 +114,8 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
     };
   }, [slug, reloadKey]);
 
+  const draftRef = React.useRef<Draft | null>(null);
+  draftRef.current = draft;
   const dirty = draft !== null && JSON.stringify(draft) !== saved;
 
   // After a publish that included this carousel it may live under a new slug: saves must follow it, or
@@ -177,8 +179,12 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
         setSaved(JSON.stringify(next));
         announceSaved();
         onSaved?.(json.data);
-        // Published under a new slug while edits were open: now they're saved, the address follows.
-        if (json.data.slug !== slug) router.replace(`/admin/posts/${json.data.slug}`);
+        // Published under a new slug while edits were open: once they're saved, the address follows. Not
+        // while the owner has typed more during the save: the page reloads at the new address and would
+        // drop it, so the next save moves it (its saves already go to the new slug).
+        const typed = draftRef.current;
+        const untouched = !typed || JSON.stringify({ ...typed, review: next.review }) === JSON.stringify(next);
+        if (json.data.slug !== slug && untouched) router.replace(`/admin/posts/${json.data.slug}`);
         return true;
       } catch (error) {
         dsToast.error("Couldn't save the carousel", { description: error instanceof Error ? error.message : undefined });

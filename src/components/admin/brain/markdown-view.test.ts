@@ -15,8 +15,8 @@ describe("MarkdownView", () => {
   });
   it("keeps task boxes inline and unescapes", () => {
     const out = html("- [x] done \\* ok\n- [ ] todo\n");
-    assert.match(out, /☑ done \* ok/);
-    assert.match(out, /☐ todo/);
+    assert.match(out, /☑ <\/span>done \* ok/);
+    assert.match(out, /☐ <\/span>todo/);
   });
   it("never emits raw HTML", () => {
     assert.ok(!html("<script>alert(1)</script>").includes("<script>"));

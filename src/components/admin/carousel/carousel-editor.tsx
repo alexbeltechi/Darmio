@@ -36,6 +36,7 @@ import {
   cn,
   type DsThemeConfig,
 } from "@beltechi/parabola";
+import { CategoryInput } from "@/components/admin/category-input";
 import { MediaPicker } from "@/components/admin/media-picker";
 import { UnsavedChangesModal } from "@/components/admin/unsaved-changes-modal";
 import { announceSaved, useOnPublished } from "@/components/admin/publish/events";
@@ -51,7 +52,7 @@ import { CAROUSEL_REVIEWS, type CarouselData, type CarouselReview, type Carousel
 import { CarouselSlideFrame } from "./carousel-slide";
 import { exportCarouselPngs } from "./carousel-export";
 
-type Draft = { title: string } & CarouselData;
+type Draft = { title: string; categories: string[] } & CarouselData;
 
 const REVIEW_OPTIONS = CAROUSEL_REVIEWS.map((value) => ({ value, label: CAROUSEL_REVIEW_LABELS[value] }));
 
@@ -95,7 +96,8 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
         const e: Entry = json.data;
         if (!live || !e) return;
         const data = { ...e.data, ...e.pendingData } as Record<string, unknown>;
-        const next: Draft = { title: String(data.title ?? ""), ...readCarousel(data) };
+        const categories = Array.isArray(data.categories) ? data.categories.filter((c): c is string => typeof c === "string") : [];
+        const next: Draft = { title: String(data.title ?? ""), categories, ...readCarousel(data) };
         setEntry(e);
         setDraft(next);
         setSaved(JSON.stringify(next));
@@ -347,6 +349,9 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
         </div>
 
         <div className={cn(DS_FIELDS_CLASS, "mt-ds-40")}>
+          <DsField label="Categories" required description="A post needs a category to go live.">
+            <CategoryInput value={draft.categories} onChange={(categories) => setDraft({ ...draft, categories })} />
+          </DsField>
           <DsField label="Caption" description="The text that goes with the carousel on a channel.">
             <DsTextarea value={draft.caption ?? ""} onChange={(e) => setDraft({ ...draft, caption: e.target.value })} placeholder="Caption" />
           </DsField>

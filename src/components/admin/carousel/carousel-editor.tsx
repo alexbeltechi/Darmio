@@ -177,6 +177,8 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
         setSaved(JSON.stringify(next));
         announceSaved();
         onSaved?.(json.data);
+        // Published under a new slug while edits were open: now they're saved, the address follows.
+        if (json.data.slug !== slug) router.replace(`/admin/posts/${json.data.slug}`);
         return true;
       } catch (error) {
         dsToast.error("Couldn't save the carousel", { description: error instanceof Error ? error.message : undefined });
@@ -185,7 +187,7 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
         setSaving(false);
       }
     },
-    [draft, entry, onSaved],
+    [draft, entry, onSaved, router, slug],
   );
 
   if (!draft || !theme) {

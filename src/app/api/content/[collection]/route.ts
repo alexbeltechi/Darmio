@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { listEntries, withoutPending } from "@/lib/db/entries";
+import { getPublishedEntries, listEntries, withoutPending } from "@/lib/db/entries";
 import { getCollection } from "@/lib/cms/schema";
 
 export async function GET(
@@ -19,6 +19,12 @@ export async function GET(
   const { searchParams } = new URL(request.url);
   const limit = parseInt(searchParams.get("limit") || "20");
   const offset = parseInt(searchParams.get("offset") || "0");
+
+  // Posts: what the site shows, newest first (see getPublishedEntries).
+  if (collection === "posts") {
+    const all = await getPublishedEntries("posts");
+    return NextResponse.json({ data: all.slice(offset, offset + limit), total: all.length, limit, offset });
+  }
 
   // Only return published entries for public API
   const { entries, total } = await listEntries(collection, {

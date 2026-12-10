@@ -72,6 +72,7 @@ export async function PATCH(
       publishedAt: body.publishedAt,
       metadata: body.metadata,
       source: body.source,
+      siteVisibility: body.siteVisibility,
       stage: body.stage === true,
       pendingData:
         body.pendingData === null
@@ -87,7 +88,7 @@ export async function PATCH(
 
     // Revalidate public pages when the live version changed, or the post
     // came off the site (unpublished)
-    if (!body.stage && (result.entry?.status === "published" || body.status)) {
+    if (!body.stage && (result.entry?.status === "published" || body.status || body.siteVisibility !== undefined)) {
       revalidatePath("/", "layout");
       revalidatePath(collection === "pages" ? `/${result.entry?.slug || slug}` : `/post/${result.entry?.slug || slug}`, "page");
     }

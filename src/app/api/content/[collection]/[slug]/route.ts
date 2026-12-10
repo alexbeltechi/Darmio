@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getEntry, withoutPending } from "@/lib/db/entries";
+import { getEntry, getSitePost, withoutPending } from "@/lib/db/entries";
 import { getCollection } from "@/lib/cms/schema";
 
 export async function GET(
@@ -16,7 +16,8 @@ export async function GET(
     );
   }
 
-  const entry = await getEntry(collection, slug);
+  // A post follows its visibility (never one set to Private); anything else is its own.
+  const entry = collection === "posts" ? await getSitePost(slug) : await getEntry(collection, slug);
 
   if (!entry) {
     return NextResponse.json({ error: "Entry not found" }, { status: 404 });

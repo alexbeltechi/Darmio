@@ -1,7 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { DsButton, DsField, DsInput, dsToast } from "@beltechi/parabola";
+import {
+  DsButton,
+  DsDropdown,
+  DsDropdownContent,
+  DsDropdownRadioGroup,
+  DsDropdownRadioItem,
+  DsDropdownTrigger,
+  DsField,
+  DsInput,
+  dsToast,
+} from "@beltechi/parabola";
+import { VISIBILITIES, VISIBILITY_LABELS, type Visibility } from "@/lib/cms/projects";
+import { VISIBILITY_ICONS } from "@/components/admin/home/plan-controls";
 import { SITE_NAME_MAX } from "@/lib/cms/site";
 import { announceSiteSettingsChanged } from "@/components/admin/use-site-settings";
 import { useCurrentProject } from "@/components/admin/use-current-project";
@@ -17,7 +29,8 @@ const toForm = (siteName: string): Form => ({ siteName });
  * The homepage's own words are a page, not a setting.
  */
 export function SiteSettings() {
-  const { current } = useCurrentProject();
+  const { current, reload } = useCurrentProject();
+  const [changingVisibility, setChangingVisibility] = useState(false);
   const [address, setAddress] = useState("");
   useEffect(() => setAddress(window.location.host), []);
   const [saved, setSaved] = useState<Form | null>(null);
@@ -64,6 +77,26 @@ export function SiteSettings() {
     }
   }
 
+  async function saveVisibility(visibility: Visibility) {
+    if (!current || changingVisibility) return;
+    setChangingVisibility(true);
+    try {
+      const res = await fetch(`/api/admin/projects/${current.project.slug}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ visibility }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error);
+      reload();
+      dsToast.success(visibility === "public" ? "The project is public" : "The project is private");
+    } catch (error) {
+      dsToast.error("Couldn't change the project's visibility", { description: error instanceof Error ? error.message : undefined });
+    } finally {
+      setChangingVisibility(false);
+    }
+  }
+
   return (
     <SettingsSection
       id="site"
@@ -98,6 +131,36 @@ export function SiteSettings() {
             placeholder="Your name or your brand"
           />
         </DsField>
+        {current && (
+          <DsField
+            label="Visibility"
+            description="Public: the site shows the project. Private: only you see it. A post can be set the other way, in its own properties."
+          >
+            <DsDropdown>
+              <DsDropdownTrigger asChild>
+                <DsButton
+                  variant="text"
+                  size="small"
+                  iconLeft={VISIBILITY_ICONS[current.project.visibility]}
+                  loading={changingVisibility}
+                  aria-label={`Project visibility: ${VISIBILITY_LABELS[current.project.visibility]}`}
+                  className="self-start"
+                >
+                  {VISIBILITY_LABELS[current.project.visibility]}
+                </DsButton>
+              </DsDropdownTrigger>
+              <DsDropdownContent align="start">
+                <DsDropdownRadioGroup value={current.project.visibility} onValueChange={(next) => saveVisibility(next as Visibility)}>
+                  {VISIBILITIES.map((option) => (
+                    <DsDropdownRadioItem key={option} value={option}>
+                      {VISIBILITY_LABELS[option]}
+                    </DsDropdownRadioItem>
+                  ))}
+                </DsDropdownRadioGroup>
+              </DsDropdownContent>
+            </DsDropdown>
+          </DsField>
+        )}
         <DsButton type="submit" variant="primary" disabled={!dirty || saving} loading={saving} className="self-start">
           Save
         </DsButton>

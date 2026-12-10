@@ -142,6 +142,26 @@ export async function getCurrentProject(): Promise<ProjectRow | null> {
 }
 
 /**
+ * What a visitor of the site may read: the project the site shows (the first
+ * public one, none when every project is private), and the others, from which
+ * only the posts their owner set to Public may come, one by one, with no sign
+ * of which project they are in. Null for anyone but a visitor (the admin, an
+ * agent, a script), who reads their own project as ever. Like
+ * `getCurrentProject`, a single public project never reads the request.
+ */
+export type SiteView = { shown: ProjectRow | null; others: ProjectRow[] };
+
+export async function getSiteView(): Promise<SiteView | null> {
+  const projects = await hubProjects();
+  if (projects.length === 0) return null;
+  if (projects.length === 1 && visibilityOf(projects[0]) === "public") return { shown: projects[0], others: [] };
+  const who = await requester();
+  if (!who || who.admin) return null;
+  const shown = projects.find((p) => visibilityOf(p) === "public") ?? null;
+  return { shown, others: projects.filter((p) => p !== shown) };
+}
+
+/**
  * Where a visitor reads when every project is private: a database no project
  * can have (project databases are named with a hyphen and their slug, never
  * with underscores), so it is always empty.

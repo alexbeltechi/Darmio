@@ -46,6 +46,8 @@ Base: /api/admin. Auth: \`Authorization: Bearer $CMS_AGENT_TOKEN\`.
 - DELETE /collections/posts/entries/{slug}               Delete a post; its media stays unless listed in {"deleteMedia":[ids]}.
        ?dryRun=1 first: "media" is what only this post uses, "keptMedia" what others also use (never deleted).
        Show the owner that list and ask; send deleteMedia only with ids they said yes to.
+- PATCH /collections/posts/entries/{slug} {"siteVisibility":"project"|"public"|"private"}   Whether the public site shows this post, live at once. "project" (the default, and what no value means) follows its project; "public" shows it even when its project is private, on its own, with no project name or link; "private" hides it even when the project is public. Also accepted when creating (POST /collections/posts/entries). Read it back on the entry (absent means "project"). Change it only when the owner says so. (The entry's older "visibility" field says nothing; use siteVisibility.)
+- PATCH /projects/{slug} {"visibility":"public"|"private"}   Whether the site shows the whole project (new projects are private). Only when the owner asks.
 - GET  /activity?limit=50                               Recent changes
 
 ## Pages

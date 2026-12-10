@@ -9,7 +9,7 @@ import type { Db } from "mongodb";
  */
 
 import { storedBytes } from "@/lib/cms/stored-bytes";
-import { getDb, Collections, withoutId } from "@/lib/db/mongodb";
+import { getDb, getMongoClient, getSiteView, Collections, withoutId } from "@/lib/db/mongodb";
 import type { MediaItem } from "@/lib/cms/types";
 import { withSchemaVersion } from "@/lib/cms/schema-version";
 
@@ -96,6 +96,20 @@ export async function getMediaByIds(ids: string[]): Promise<MediaItem[]> {
   const docs = await collection.find({ id: { $in: ids } }).toArray();
 
   const mediaMap = new Map(docs.map((doc) => [doc.id as string, withoutId<MediaItem>(doc)]));
+
+  // A visitor's feed can carry a post set to Public in a project the site
+  // doesn't show: its pictures are in that project's library.
+  const missing = ids.filter((id) => !mediaMap.has(id));
+  if (missing.length > 0) {
+    const view = await getSiteView();
+    if (view && view.others.length > 0) {
+      const client = await getMongoClient();
+      for (const project of view.others) {
+        const found = await client.db(project.dbName).collection(Collections.MEDIA).find({ id: { $in: missing } }).toArray();
+        for (const doc of found) if (!mediaMap.has(doc.id as string)) mediaMap.set(doc.id as string, withoutId<MediaItem>(doc));
+      }
+    }
+  }
 
   // Return items in the same order as the input ids array
   return ids

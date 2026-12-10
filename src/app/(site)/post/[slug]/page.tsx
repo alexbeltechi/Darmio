@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getEntry, withoutPending } from "@/lib/db/entries";
+import { getSitePost } from "@/lib/db/entries";
 import { listCategories } from "@/lib/db/categories";
 import { getSiteSettings } from "@/lib/db/settings";
 import { PostView } from "@/components/site/post-view";
@@ -11,16 +11,16 @@ interface PostPageProps {
   params: Promise<{ slug: string }>;
 }
 
-/** The public post page: the live version only. */
+/** The public post page: the live version only, and never a post set to Private. */
 export default async function PostPage({ params }: PostPageProps) {
   const { slug } = await params;
 
   const [post, allCategories, settings] = await Promise.all([
-    getEntry("posts", slug).then((entry) => entry && withoutPending(entry)),
+    getSitePost(slug),
     listCategories(),
     getSiteSettings(),
   ]);
-  if (!post || post.status !== "published") notFound();
+  if (!post) notFound();
 
   return <PostView post={post} allCategories={allCategories} settings={settings} />;
 }

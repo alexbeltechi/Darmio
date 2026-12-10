@@ -36,6 +36,20 @@ async function saveDoc(collection: string, slug: string, entry: Entry) {
   );
 }
 
+/** Fields an entry stores at its top level; any other sort field (the schema's `date`) lives in `data`. */
+const ENTRY_OWN_FIELDS = new Set(["collection", "slug", "status", "createdAt", "updatedAt", "publishedAt"]);
+
+/**
+ * A stable sort for paging: the field where the entry really keeps it, then `_id`,
+ * so rows that tie (or lack the field) never repeat or vanish between pages.
+ */
+export function entrySort(field: string | undefined, direction: "asc" | "desc" | undefined): { [key: string]: 1 | -1 } {
+  const dir = direction === "asc" ? 1 : -1;
+  const name = field || "createdAt";
+  const path = ENTRY_OWN_FIELDS.has(name) || name.startsWith("data.") ? name : `data.${name}`;
+  return { [path]: dir, _id: dir };
+}
+
 export async function listEntries(
   collection: string,
   options: {
@@ -56,9 +70,7 @@ export async function listEntries(
 
   const total = await entriesCollection.countDocuments(filter);
 
-  const sortField = options.sortField || "createdAt";
-  const sortDir = options.sortDirection === "asc" ? 1 : -1;
-  const sort: { [key: string]: 1 | -1 } = { [sortField]: sortDir as 1 | -1 };
+  const sort = entrySort(options.sortField, options.sortDirection);
 
   const limit = options.limit || 1000;
   const offset = options.offset || 0;

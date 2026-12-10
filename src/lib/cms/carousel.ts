@@ -29,6 +29,10 @@ export function carouselMayGoLive(data: Record<string, unknown> | undefined | nu
   return !isCarousel(data) || data?.review === "approved";
 }
 
+/** Said where a write made for an article's blocks (Markdown, block edits) meets a carousel. */
+export const CAROUSEL_NOT_BLOCKS =
+  "This post is a carousel: it has slides, not blocks or Markdown. Change it with PATCH /collections/posts/entries/{slug} (data.slides, data.caption), where its review rules apply.";
+
 /** How each state reads in the admin. */
 export const CAROUSEL_REVIEW_LABELS: Record<CarouselReview, string> = {
   draft: "Draft",

@@ -171,8 +171,9 @@ export function BrainSection() {
               <a href={GITHUB_TOKENS_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-ds-fg underline underline-offset-2 hover:opacity-70">
                 fine-grained token <ExternalLink className="size-3" />
               </a>{" "}
-              for that one repo. GitHub refuses writes unless the token has <strong className="text-ds-fg">Issues: read and write</strong> (milestones live
-              there); with read only, Home shows the milestones but can&apos;t change them.
+              for that one repo. Give it <strong className="text-ds-fg">Contents: read</strong> (the brain pages are read from the repo) and{" "}
+              <strong className="text-ds-fg">Issues: read and write</strong> (milestones live there; GitHub refuses writes without it, and with read only
+              Home shows the milestones but can&apos;t change them).
             </li>
             <li>Paste the repo as owner/name and the token here.</li>
           </ol>

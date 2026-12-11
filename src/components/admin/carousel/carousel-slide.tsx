@@ -51,6 +51,8 @@ function typeStyle(s: DsSocial, name: TypeName): React.CSSProperties {
     letterSpacing: 0,
     textWrap: "balance",
     whiteSpace: "pre-line",
+    // A long word breaks anywhere, as in the PNG, instead of running out of the slide.
+    overflowWrap: "anywhere",
   };
 }
 

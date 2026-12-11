@@ -54,3 +54,11 @@ test("a word wider than the line is broken between its characters, as text with 
   assert.deepEqual(loud.map(lineText), ["abc", "def"]);
   assert.deepEqual(loud[1][0], [{ text: "def", loud: true }]);
 });
+
+test("a long word is cut between graphemes: an accent or a skin-tone emoji stays with its letter", () => {
+  const width = (line: EmphasisWord[]) => lineText(line).length;
+  const accents = paragraphLines("ééé", true, width, 3).map(lineText);
+  assert.deepEqual(accents, ["é", "é", "é"]);
+  const thumbs = paragraphLines("👍🏽👍🏽👍🏽", true, width, 5).map(lineText);
+  assert.deepEqual(thumbs, ["👍🏽", "👍🏽", "👍🏽"]);
+});

@@ -72,8 +72,10 @@ export function balancedLines<T>(words: T[], width: (line: T[]) => number, max: 
   return greedyLines(words, width, hi);
 }
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 /**
- * A word wider than `max`, cut between its characters into pieces that each fit
+ * A word wider than `max`, cut between its characters (graphemes: an emoji or a letter with its accent stays whole) into pieces that each fit
  * (a single character wider than `max` stays alone). Text with no spaces, such as
  * Chinese or Japanese, has no other place to break. A word that fits comes back as is.
  */
@@ -87,7 +89,7 @@ export function splitWideWord(word: EmphasisWord, width: (line: EmphasisWord[]) 
     else piece.push({ text: c, loud });
   };
   for (const run of word) {
-    for (const c of run.text) {
+    for (const { segment: c } of graphemes.segment(run.text)) {
       const before = piece.map((r) => ({ ...r }));
       push(c, run.loud);
       if (before.length && width([piece]) > max) {

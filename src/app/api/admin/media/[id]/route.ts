@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getActor } from "@/lib/agent/actor";
+import { agentMediaChangeError } from "@/lib/cms/carousel-write";
 import { logActivity } from "@/lib/db/activity";
 import { getMedia, updateMedia, deleteMedia } from "@/lib/cms/media";
 
@@ -59,6 +60,9 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+
+  const refused = await agentMediaChangeError(request, [id]);
+  if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status });
 
   const result = await deleteMedia(id);
 

@@ -8,6 +8,7 @@
  */
 
 import { getEntry, updateEntry } from "@/lib/db/entries";
+import { isCarousel } from "@/lib/cms/carousel";
 import { getAccessToken, markExpired } from "@/lib/db/integrations";
 import { getSiteSettings } from "@/lib/db/settings";
 import type { Block, Entry } from "@/lib/cms/types";
@@ -86,6 +87,8 @@ export async function syndicateEntry(
   const entry = await getEntry("posts", slug);
   if (!entry) return { results: {}, error: "Post not found" };
   if (entry.status !== "published") return { results: {}, error: "Only published posts can be cross-posted" };
+  // A carousel is never posted to a channel from here: the owner exports its slides.
+  if (isCarousel(entry.data)) return { entry, results: {} };
 
   const crosspost = (entry.data.crosspost as Crosspost | undefined) || {};
   const previous = (entry.data.syndication as Syndication | undefined) || {};

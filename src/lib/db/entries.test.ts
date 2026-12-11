@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { Entry } from "@/lib/cms/types";
-import { entrySort, mergeStaged, withoutPending } from "./entries";
+import { entriesFilter, entrySort, mergeStaged, withoutPending } from "./entries";
 
 describe("entrySort", () => {
   it("sorts a schema field such as date where the entry keeps it, in data", () => {
@@ -53,5 +53,19 @@ describe("mergeStaged", () => {
   });
   it("keeps the live review note when the staged data doesn't mention it", () => {
     assert.deepEqual(mergeStaged(live, { title: "Next" }).reviewNote, live.reviewNote);
+  });
+});
+
+describe("entriesFilter", () => {
+  it("filters on the collection and status only when asked", () => {
+    assert.deepEqual(entriesFilter("posts"), { collection: "posts" });
+    assert.deepEqual(entriesFilter("posts", { status: "draft" }), { collection: "posts", status: "draft" });
+  });
+  it("review keeps carousels in that state, from the unpublished changes first, else the live data", () => {
+    const filter = entriesFilter("posts", { review: "ready" });
+    assert.deepEqual(filter.$or, [
+      { "pendingData.kind": "carousel", "pendingData.review": "ready" },
+      { pendingData: { $exists: false }, "data.kind": "carousel", "data.review": "ready" },
+    ]);
   });
 });

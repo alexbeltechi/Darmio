@@ -19,7 +19,7 @@ import { formatChangedAt } from "@/lib/utils";
  */
 type Ready = { entry: Entry; data: Record<string, unknown>; carousel: CarouselData };
 
-const LIST_URL = "/api/admin/collections/posts/entries";
+const LIST_URL = "/api/admin/collections/posts/entries?review=ready";
 
 export function ReadyForYou() {
   const [items, setItems] = useState<Ready[]>([]);
@@ -29,7 +29,7 @@ export function ReadyForYou() {
 
   const load = useCallback(async () => {
     try {
-      // Every page, so a ready carousel past the first thousand posts still reaches the owner.
+      // Only the ready carousels, every page of them, so none is left out.
       const ready: Ready[] = (await fetchAll<Entry>(LIST_URL))
         .map((entry) => ({ entry, data: { ...entry.data, ...entry.pendingData } as Record<string, unknown> }))
         .filter(({ data }) => isCarousel(data) && data.review === "ready")

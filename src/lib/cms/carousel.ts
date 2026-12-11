@@ -66,11 +66,21 @@ export function readReviewNote(data: Record<string, unknown>): CarouselReviewNot
 /**
  * What the editor sends when it saves. The review note is the owner's answer, written from Home or by
  * approving: the editor never sends the one it read (it may be stale, and would bring a cleared note
- * back). Approving clears it (`reviewNote: null`, deleted from live data when the staged changes merge).
+ * back), and its `review` only when the owner changed it in this tab. Approving clears it (`reviewNote: null`, deleted from live data when the staged changes merge).
  */
-export function carouselSavePayload<T extends { review?: unknown }>(data: T): Omit<T, "reviewNote"> | (Omit<T, "reviewNote"> & { reviewNote: null }) {
+export function carouselSavePayload<T extends { review?: unknown }>(
+  data: T,
+  changedReview = true,
+): Omit<T, "reviewNote"> | Omit<T, "reviewNote" | "review"> | (Omit<T, "reviewNote"> & { reviewNote: null }) {
   const { reviewNote: _stale, ...rest } = data as T & { reviewNote?: unknown };
   void _stale;
+  // A tab that's been open a while holds an old review: unless the owner changed it here, a save leaves it alone,
+  // so it can't undo an answer given elsewhere (Home's Yes).
+  if (!changedReview) {
+    const { review: _review, ...others } = rest;
+    void _review;
+    return others as Omit<T, "reviewNote" | "review">;
+  }
   return data.review === "approved" ? { ...rest, reviewNote: null } : rest;
 }
 

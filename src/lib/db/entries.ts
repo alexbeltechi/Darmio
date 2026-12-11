@@ -64,10 +64,27 @@ export function entrySort(field: string | undefined, direction: "asc" | "desc" |
   return { [path]: dir, _id: dir };
 }
 
+/**
+ * The query for a list of a collection's entries. `review` keeps carousels in that review state, as the
+ * owner sees them: the unpublished changes when there are some, else the live data.
+ */
+export function entriesFilter(collection: string, options: { status?: EntryStatus; review?: string } = {}): Record<string, unknown> {
+  const filter: Record<string, unknown> = { collection };
+  if (options.status) filter.status = options.status;
+  if (options.review) {
+    filter.$or = [
+      { "pendingData.kind": "carousel", "pendingData.review": options.review },
+      { pendingData: { $exists: false }, "data.kind": "carousel", "data.review": options.review },
+    ];
+  }
+  return filter;
+}
+
 export async function listEntries(
   collection: string,
   options: {
     status?: EntryStatus;
+    review?: string;
     limit?: number;
     offset?: number;
     sortField?: string;
@@ -77,10 +94,7 @@ export async function listEntries(
   const db = await getDb();
   const entriesCollection = db.collection(Collections.ENTRIES);
 
-  const filter: Record<string, unknown> = { collection };
-  if (options.status) {
-    filter.status = options.status;
-  }
+  const filter = entriesFilter(collection, options);
 
   const total = await entriesCollection.countDocuments(filter);
 

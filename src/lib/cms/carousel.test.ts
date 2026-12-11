@@ -159,3 +159,11 @@ test("an agent echoing the note it read isn't refused; a different note is", () 
   assert.equal(echoesStoredNote({ ...note }, note), true);
   assert.equal(echoesStoredNote({ ...note, text: "Other" }, note), false);
 });
+
+test("a save that didn't change the review leaves it out, so a stale tab can't undo an approval", () => {
+  const out = carouselSavePayload({ review: "ready", title: "T" }, false) as Record<string, unknown>;
+  assert.equal("review" in out, false);
+  assert.equal(out.title, "T");
+  assert.equal("reviewNote" in out, false);
+  assert.equal((carouselSavePayload({ review: "ready" }, true) as Record<string, unknown>).review, "ready");
+});

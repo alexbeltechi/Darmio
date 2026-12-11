@@ -35,7 +35,8 @@ export type BlockType =
   | "code"
   | "embed"
   | "callout"
-  | "list";
+  | "list"
+  | "carousel";
 
 // ============================================
 // Schema Types
@@ -151,6 +152,40 @@ export interface PostData {
   description?: string;
   date?: string;
   [key: string]: unknown; // Allow additional fields
+}
+
+// ============================================
+// Carousels
+// ============================================
+
+/** What a post is: an article (a title and stacked blocks) or a carousel (slides). No `kind` means an article. */
+export const POST_KINDS = ["article", "carousel"] as const;
+export type PostKind = (typeof POST_KINDS)[number];
+
+/** Where a carousel is on its way to a yes: still being made, finished and waiting for the owner, or approved. */
+export const CAROUSEL_REVIEWS = ["draft", "ready", "approved"] as const;
+export type CarouselReview = (typeof CAROUSEL_REVIEWS)[number];
+
+/**
+ * One slide of a carousel, at the shape the theme's Social settings give.
+ * Its ground is a Library picture (`mediaId`) or, without one, the theme's
+ * page colour. Its words are set by the theme's Social rules, never by hand,
+ * so a slide has no font, size or colour of its own.
+ */
+export interface CarouselSlide {
+  id: string;
+  mediaId?: string;
+  headline: string;
+  line?: string;
+}
+
+/** A carousel's own fields, kept in a post's `data` beside the ones every post has. */
+export interface CarouselData {
+  kind: "carousel";
+  slides: CarouselSlide[];
+  /** The text that goes with the post on a channel. */
+  caption?: string;
+  review: CarouselReview;
 }
 
 export interface PostEntry extends EntryBase<PostData> {
@@ -293,6 +328,18 @@ export interface NewsletterBlock {
   source?: string;
 }
 
+/**
+ * One carousel shown in an article, by its id: a pointer, never a copy, so
+ * the article shows the carousel as it is now. On the site it shows only
+ * while the carousel is live; a deleted one shows nothing.
+ */
+export interface CarouselBlock {
+  type: "carousel";
+  id: string;
+  /** The carousel post's id ("" until one is picked). */
+  carouselId: string;
+}
+
 export type Block = (
   | TextBlock
   | ImageBlock
@@ -306,6 +353,7 @@ export type Block = (
   | CalloutBlock
   | ListBlock
   | NewsletterBlock
+  | CarouselBlock
 ) & {
   /** A short name a custom page asks for this block by ("intro", "photos"); see lib/cms/custom-pages.ts. */
   name?: string;

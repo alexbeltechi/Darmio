@@ -5,6 +5,7 @@ import { ArticleContent } from "@/components/site/article-content";
 import { categoryGroups } from "@/lib/cms/category-groups";
 import { getEntryMediaIds } from "@/lib/cms/entry-media";
 import { getMediaByIds } from "@/lib/cms/media";
+import { loadArticleCarousels } from "@/lib/cms/carousel-show";
 import { HOME_POSTS, homeMoreLabel, pageSettings } from "@/lib/cms/page-formats";
 import { entryDate, readMinutes } from "@/lib/cms/read-time";
 import type { Block, Entry } from "@/lib/cms/types";
@@ -25,8 +26,8 @@ const pageItem = (page: SitePage): DsLinkListItem => ({ label: page.title, href:
 async function Blocks({ page, preview }: { page: Entry; preview: boolean }) {
   const blocks = (page.data.content as Block[]) || [];
   if (blocks.length === 0) return null;
-  const mediaItems = await getMediaByIds(getEntryMediaIds(page));
-  return <ArticleContent blocks={blocks} mediaItems={mediaItems} preview={preview} />;
+  const [mediaItems, carousels] = await Promise.all([getMediaByIds(getEntryMediaIds(page)), loadArticleCarousels(blocks, preview)]);
+  return <ArticleContent blocks={blocks} mediaItems={mediaItems} preview={preview} carousels={carousels} />;
 }
 
 /** The page's paragraph (PageIntro), with the page it sits under above it. */

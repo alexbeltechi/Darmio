@@ -87,6 +87,7 @@ export async function PATCH(
       metadata: body.metadata,
       source: body.source,
       stage: body.stage === true,
+      loadedUpdatedAt: typeof body.loadedUpdatedAt === "string" ? body.loadedUpdatedAt : undefined,
       pendingData:
         body.pendingData === null
           ? null
@@ -96,7 +97,7 @@ export async function PATCH(
     });
 
     if (result.error) {
-      return NextResponse.json({ error: result.error }, { status: 400 });
+      return NextResponse.json({ error: result.error }, { status: result.conflict ? 409 : 400 });
     }
 
     // Revalidate public pages when the live version changed, or the post

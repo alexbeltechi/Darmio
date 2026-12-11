@@ -4,6 +4,7 @@
  * Replaces file-based storage with MongoDB for content entries
  */
 
+import { entryWriteFilter, STALE_SAVE_MESSAGE } from "@/lib/cms/stale-save";
 import { getDb, Collections, withoutId } from "@/lib/db/mongodb";
 import type { ContentSource, Entry, EntryStatus } from "@/lib/cms/types";
 import { getCollection, validateEntryData } from "@/lib/cms/schema";
@@ -35,13 +36,14 @@ export function withoutPending<T extends Entry>(entry: T): T {
  * Write an entry back, dropping `pendingData` from the document when it's
  * gone. Its `schemaVersion` stays as stored: an edit doesn't migrate it.
  */
-async function saveDoc(collection: string, slug: string, entry: Entry) {
+async function saveDoc(collection: string, slug: string, entry: Entry, loadedUpdatedAt?: string): Promise<boolean> {
   const db = await getDb();
   const { pendingData, schemaVersion, ...rest } = entry;
-  await db.collection(Collections.ENTRIES).updateOne(
-    { collection, slug },
+  const result = await db.collection(Collections.ENTRIES).updateOne(
+    entryWriteFilter(collection, slug, loadedUpdatedAt),
     pendingData ? { $set: { ...rest, pendingData } } : { $set: rest, $unset: { pendingData: "" } }
   );
+  return result.matchedCount > 0;
 }
 
 /** Fields an entry stores at its top level; any other sort field (the schema's `date`) lives in `data`. */
@@ -244,8 +246,10 @@ export async function updateEntry(
      * media swaps) that must survive the next publish.
      */
     pendingData?: Record<string, unknown> | null;
+    /** The `updatedAt` this save was made from: the write only lands while the stored entry still has it. */
+    loadedUpdatedAt?: string;
   }
-): Promise<{ entry?: Entry; error?: string }> {
+): Promise<{ entry?: Entry; error?: string; conflict?: boolean }> {
   const existing = await getEntry(collection, slug);
   if (!existing) {
     return { error: `Entry "${slug}" not found in "${collection}"` };
@@ -256,7 +260,7 @@ export async function updateEntry(
     return { error: `Collection "${collection}" not found` };
   }
 
-  const { stage, pendingData: pendingUpdate, ...rawFields } = updates;
+  const { stage, pendingData: pendingUpdate, loadedUpdatedAt, ...rawFields } = updates;
   // A field left out must keep the entry's own value: spreading an explicit
   // `undefined` over it would be saved as null (autosave sends no status).
   const fields = Object.fromEntries(Object.entries(rawFields).filter(([, value]) => value !== undefined)) as typeof rawFields;
@@ -335,7 +339,9 @@ export async function updateEntry(
           : existing.publishedAt,
   } as Entry;
 
-  await saveDoc(collection, slug, updated);
+  // Written against the version it was loaded from; also the version it read just now, when none was sent.
+  const landed = await saveDoc(collection, slug, updated, loadedUpdatedAt);
+  if (!landed) return { error: STALE_SAVE_MESSAGE, conflict: true };
   return { entry: updated };
 }
 

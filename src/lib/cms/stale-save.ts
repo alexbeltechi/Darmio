@@ -11,3 +11,11 @@ export function isStaleSave(loadedUpdatedAt: unknown, currentUpdatedAt: string |
 }
 
 export const STALE_SAVE_MESSAGE = "Changed elsewhere. Reload to see it.";
+
+/**
+ * The database filter for writing an entry. With a loaded version the write only matches while the stored
+ * entry still has it, so two overlapping saves can't both win: the second matches nothing.
+ */
+export function entryWriteFilter(collection: string, slug: string, loadedUpdatedAt?: unknown): Record<string, unknown> {
+  return typeof loadedUpdatedAt === "string" && loadedUpdatedAt ? { collection, slug, updatedAt: loadedUpdatedAt } : { collection, slug };
+}

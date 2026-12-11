@@ -15,4 +15,9 @@ export async function ensureIndexes(db: Db): Promise<void> {
     { collection: 1, status: 1, "data.date": -1, _id: -1 },
     { name: "entries_list_by_date" },
   );
+  // The same list with no status filter, which is how the admin's Posts workspace reads it.
+  await db.collection("entries").createIndex(
+    { collection: 1, "data.date": -1, _id: -1 },
+    { name: "entries_all_by_date" },
+  );
 }

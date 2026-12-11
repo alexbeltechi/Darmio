@@ -39,6 +39,7 @@ import {
  *   ::divider
  *   ::video media=MEDIA_ID caption="…"
  *   ::youtube url="https://…" caption="…"
+ *   ::carousel id=CAROUSEL_POST_ID
  *
  * A page's front matter also carries its format and place:
  *
@@ -126,6 +127,8 @@ export function blockToMarkdown(block: Block, mediaLabel: (id: string) => string
       return `::video${attr("media", block.mediaId)}${attr("caption", block.caption)}`;
     case "youtube":
       return `::youtube${attr("url", block.url)}${attr("caption", block.caption)}`;
+    case "carousel":
+      return `::carousel${attr("id", block.carouselId)}`;
     case "newsletter":
       return `::newsletter${attr("heading", block.heading)}${attr("text", block.text)}${attr("button", block.buttonLabel)}${attr("list", block.list)}${attr("source", block.source)}`;
     default: {
@@ -239,10 +242,13 @@ function directiveBlock(name: string, attrs: Record<string, string>, body: strin
         ...(attrs.list ? { list: attrs.list } : {}),
         ...(attrs.source ? { source: attrs.source } : {}),
       };
+    case "carousel":
+      if (!attrs.id) throw new Error("::carousel needs id=<carousel post id>");
+      return { type: "carousel", id, carouselId: attrs.id };
     case "json":
       return { ...(JSON.parse(body) as Block), id };
     default:
-      throw new Error(`Unknown block "${name}". Use plain Markdown, :::quote, :::gallery, ::divider, ::video, ::youtube, ::newsletter or :::json.`);
+      throw new Error(`Unknown block "${name}". Use plain Markdown, :::quote, :::gallery, ::divider, ::video, ::youtube, ::newsletter, ::carousel or :::json.`);
   }
 }
 

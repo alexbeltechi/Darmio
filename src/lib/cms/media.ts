@@ -548,6 +548,7 @@ export async function deleteMediaFiles(items: MediaItem[]): Promise<void> {
 type PostMediaData = {
   previewImage?: string;
   content?: Array<{ type: string; mediaIds?: string[]; mediaId?: string }>;
+  slides?: Array<{ mediaId?: string }>;
 };
 
 /**
@@ -580,6 +581,12 @@ export async function replaceMediaReferences(
         }
         if (block.mediaId === oldMediaId) {
           block.mediaId = newMediaId;
+          needsUpdate = true;
+        }
+      }
+      for (const slide of data.slides || []) {
+        if (slide?.mediaId === oldMediaId) {
+          slide.mediaId = newMediaId;
           needsUpdate = true;
         }
       }
@@ -626,6 +633,13 @@ export async function removeMediaReferences(
         }
         if (block.mediaId === mediaId) {
           block.mediaId = undefined;
+          needsUpdate = true;
+        }
+      }
+      // A slide that loses its picture sits on the theme's plain colour.
+      for (const slide of data.slides || []) {
+        if (slide?.mediaId === mediaId) {
+          slide.mediaId = undefined;
           needsUpdate = true;
         }
       }

@@ -6,6 +6,10 @@ import { getMediaByIds } from "@/lib/cms/media";
 import type { SiteSettings } from "@/lib/db/settings";
 import { safeExternalUrl, type SourceLineSettings } from "@/lib/integrations/types";
 import { ArticleContent } from "@/components/site/article-content";
+import { CarouselViewer } from "@/components/site/carousel-viewer";
+import { carouselShow, loadArticleCarousels } from "@/lib/cms/carousel-show";
+import { isCarousel } from "@/lib/cms/carousel";
+import { sitePublishedTheme } from "@/lib/db/settings";
 import { PostGrid } from "@/components/site/post-grid";
 import { PostHeader } from "@/components/site/post-header";
 import { PostPageWrapper } from "@/components/site/post-page-wrapper";
@@ -80,6 +84,11 @@ export async function PostView({
   const categoryMap = new Map(allCategories.map((c) => [c.id, c]));
   const mainCategory = getPostGroups(post, categoryMap)[0];
 
+  // A carousel post shows its slides; an article's Carousel blocks show the carousels they point at.
+  const social = sitePublishedTheme(settings).theme.social;
+  const carouselPost = isCarousel(post.data) ? await carouselShow(post, post.data) : null;
+  const carousels = await loadArticleCarousels(blocks, preview);
+
   const custom = customPageOf(post.data);
   const wantsCustom = page ? page === "custom" : !custom?.off;
   const loadCustom = custom && wantsCustom ? POST_PAGES[custom.key] : undefined;
@@ -108,7 +117,11 @@ export async function PostView({
               dateLabel={dateLabel}
             />
 
-            <ArticleContent blocks={blocks} mediaItems={mediaItems} preview={preview} />
+            {carouselPost ? (
+              <CarouselViewer show={carouselPost} social={social} name={settings.siteName} />
+            ) : (
+              <ArticleContent blocks={blocks} mediaItems={mediaItems} preview={preview} carousels={carousels} />
+            )}
 
             <SourceLine post={post} settings={settings.sourceLine} />
           </article>

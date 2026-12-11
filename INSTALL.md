@@ -224,6 +224,7 @@ answers 500): check `MONGODB_URI` and Atlas network access.
 
 ## Running it on a computer (developers)
 
+`git clone https://github.com/alexbeltechi/darmio` and `cd darmio`, then
 `npm install` (Node 20 or newer), copy `.env.example` to `.env.local` and
 fill it in, `npm run dev`, then open
 `http://localhost:3010/admin/setup?code=<SETUP_CODE>`. Make the secrets

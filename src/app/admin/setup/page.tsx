@@ -140,6 +140,9 @@ export default function SetupPage() {
               value={`Give me the setup link for my Darmio site at ${address}`}
               aria-label="Prompt for your AI"
             />
+            <p className="text-p text-ds-fg-muted">
+              Running it on your own computer? Open /admin/setup?code= followed by the SETUP_CODE from your .env.local file.
+            </p>
           </div>
         </div>
       </div>

@@ -44,7 +44,8 @@ A headless CMS (posts, pages, a media and documents library, a content API)
 with an optional site built on the Parabola design system
 (`packages/parabola`). Next.js, MongoDB, Vercel Blob.
 
-**Run it locally:** `npm install` (Node 20 or newer), copy `.env.example` to
+**Run it locally:** `git clone https://github.com/alexbeltechi/darmio` and
+`cd darmio`, then `npm install` (Node 20 or newer), copy `.env.example` to
 `.env.local` and fill it in, `npm run dev`, then open
 `http://localhost:3010/admin/setup?code=<SETUP_CODE>`. More in the last
 section of `INSTALL.md`.

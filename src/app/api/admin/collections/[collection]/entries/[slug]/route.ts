@@ -9,6 +9,7 @@ import { deletePlannedMedia, mediaDeletionPlan } from "@/lib/cms/entry-media-cas
 import { removeCustomPageOf } from "@/lib/cms/custom-page-files";
 import { logActivity } from "@/lib/db/activity";
 import { checkCarouselWrite } from "@/lib/cms/carousel-write";
+import { isStaleSave, STALE_SAVE_MESSAGE } from "@/lib/cms/stale-save";
 
 // GET /api/admin/collections/[collection]/entries/[slug] - Get single entry (any status)
 export async function GET(
@@ -40,6 +41,7 @@ export async function GET(
 // discards them, and an object merges into them when there are some (so a
 // setting saved straight to the live entry isn't undone by the next publish).
 // Without either it writes the live entry, as before.
+// `loadedUpdatedAt`: the entry's `updatedAt` the save was made from; a different stored one gets a 409.
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ collection: string; slug: string }> }
@@ -66,7 +68,13 @@ export async function PATCH(
       }
     }
 
-    const carousel = await checkCarouselWrite(request, collection, body, await getEntry(collection, slug));
+    const existing = await getEntry(collection, slug);
+    // A save made from a copy older than the stored one would overwrite another tab's change.
+    if (isStaleSave(body.loadedUpdatedAt, existing?.updatedAt)) {
+      return NextResponse.json({ error: STALE_SAVE_MESSAGE }, { status: 409 });
+    }
+
+    const carousel = await checkCarouselWrite(request, collection, body, existing);
     if ("error" in carousel) {
       return NextResponse.json({ error: carousel.error }, { status: carousel.status });
     }

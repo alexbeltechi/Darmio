@@ -77,6 +77,8 @@ with `update`, never in the copy first.
 | A slug or file name from text | `slugify` from `@/lib/slug` | lint: no other `slugify` |
 | A new id | `crypto.randomUUID()` | lint: no `uuid`, `nanoid` |
 | Reading or writing MongoDB | A function in `src/lib/db/<collection>.ts` | lint: `mongodb` only in `src/lib/db` |
+| Creating a database index | `ensureIndexes` in `src/lib/db/indexes.ts`: `getDb` runs it once per database per server instance, so every install has the same ones. Add the index there, not in the module that uses it | |
+| Saving an entry from an editor that loaded it earlier | Send `loadedUpdatedAt` (the `updatedAt` it loaded) with the PATCH; the API answers 409 when the stored one differs (`isStaleSave`, `src/lib/cms/stale-save.ts`), and the editor toasts `STALE_SAVE_MESSAGE` | |
 | A stored document as an app type | `withoutId<T>(doc)` from `@/lib/db/mongodb` | lint: no `_id` destructuring |
 | Media and users | Through `src/lib/cms/media.ts` and `users.ts`: they also handle files, renditions and password hashes. Everything else calls `src/lib/db` directly | |
 | Uploading images from disk | `scripts/ingest/push.ts` (the `/post` skill): every image gets the maker's confirmed tags, a title, alt and keywords from looking at it, and the run is logged in the folder's `_activity.md` | |

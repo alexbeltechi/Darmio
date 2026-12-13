@@ -10,6 +10,7 @@ import { MongoClient, Db, type Document } from "mongodb";
 import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { PROJECT_HEADER } from "@/lib/cms/projects";
+import { ensureIndexes } from "@/lib/db/indexes";
 
 const options = {
   serverSelectionTimeoutMS: 5000, // Timeout after 5s instead of hanging
@@ -133,7 +134,25 @@ export async function getCurrentProject(): Promise<ProjectRow | null> {
 export async function getDb(): Promise<Db> {
   const client = await getMongoClient();
   const project = await getCurrentProject();
-  return project ? client.db(project.dbName) : client.db(hubDbName());
+  const db = project ? client.db(project.dbName) : client.db(hubDbName());
+  await indexOnce(db);
+  return db;
+}
+
+// Databases whose indexes this server instance has already ensured (lib/db/indexes.ts).
+const indexed = new Map<string, Promise<void>>();
+
+/** Ensure a database's indexes once per server instance; a failure is logged, not fatal, and tried again next time. */
+function indexOnce(db: Db): Promise<void> {
+  let pending = indexed.get(db.databaseName);
+  if (!pending) {
+    pending = ensureIndexes(db).catch((error) => {
+      indexed.delete(db.databaseName);
+      console.error("Couldn't create the database indexes", error);
+    });
+    indexed.set(db.databaseName, pending);
+  }
+  return pending;
 }
 
 /**

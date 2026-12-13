@@ -7,6 +7,7 @@ import { fetchAll } from "@/lib/api/fetch-all";
 import { largestImageUrl } from "@/lib/cms/media-url";
 import type { CarouselData, Entry, MediaItem } from "@/lib/cms/types";
 import { formatChangedAt } from "@/lib/utils";
+import { STALE_SAVE_MESSAGE } from "@/lib/cms/stale-save";
 
 /**
  * "Ready for you" at the top of Home: every carousel an agent has handed
@@ -25,7 +26,7 @@ export function ReadyForYou() {
   const [items, setItems] = useState<Ready[]>([]);
   const [media, setMedia] = useState<Record<string, MediaItem>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const [asking, setAsking] = useState<{ slug: string; kind: "change" | "no"; text: string } | null>(null);
+  const [asking, setAsking] = useState<{ slug: string; loaded: string; kind: "change" | "no"; text: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -52,16 +53,22 @@ export function ReadyForYou() {
     void load();
   }, [load]);
 
-  const answer = async (slug: string, data: Record<string, unknown>, done: string, live = false) => {
+  const answer = async (slug: string, loadedUpdatedAt: string, data: Record<string, unknown>, done: string, live = false) => {
     setBusy(slug);
     try {
       const res = await fetch(`/api/admin/collections/posts/entries/${slug}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         // Staged, as the editor saves: a live carousel keeps its approved slides until the owner publishes.
-        body: JSON.stringify({ data, stage: true }),
+        body: JSON.stringify({ data, stage: true, loadedUpdatedAt }),
       });
       const json = await res.json();
+      if (res.status === 409) {
+        dsToast.error(STALE_SAVE_MESSAGE);
+        setAsking(null);
+        await load();
+        return;
+      }
       if (!res.ok) throw new Error(json.error || res.statusText);
       if (live) dsToast.success(done, { action: { label: "Open the post", onClick: () => (window.location.href = `/admin/posts/${slug}`) } });
       else dsToast.success(done);
@@ -79,7 +86,7 @@ export function ReadyForYou() {
   const sendBack = () => {
     if (!asking || !asking.text.trim()) return;
     const note = { text: asking.text.trim(), kind: asking.kind, at: new Date().toISOString() };
-    void answer(asking.slug, { review: "draft", reviewNote: note }, asking.kind === "change" ? "Sent back with your changes" : "Sent back as a no");
+    void answer(asking.slug, asking.loaded, { review: "draft", reviewNote: note }, asking.kind === "change" ? "Sent back with your changes" : "Sent back as a no");
   };
 
   return (
@@ -116,15 +123,15 @@ export function ReadyForYou() {
               <div className="flex gap-ds-8">
                 <DsButton variant="primary" loading={working} disabled={busy !== null} onClick={() =>
                     entry.status === "published" && entry.pendingData
-                      ? answer(entry.slug, { review: "approved", reviewNote: null }, "Approved. Publish the changes to put them live", true)
-                      : answer(entry.slug, { review: "approved", reviewNote: null }, "Approved")
+                      ? answer(entry.slug, entry.updatedAt, { review: "approved", reviewNote: null }, "Approved. Publish the changes to put them live", true)
+                      : answer(entry.slug, entry.updatedAt, { review: "approved", reviewNote: null }, "Approved")
                   }>
                   Yes
                 </DsButton>
-                <DsButton disabled={busy !== null} onClick={() => setAsking({ slug: entry.slug, kind: "change", text: "" })}>
+                <DsButton disabled={busy !== null} onClick={() => setAsking({ slug: entry.slug, loaded: entry.updatedAt, kind: "change", text: "" })}>
                   Change
                 </DsButton>
-                <DsButton disabled={busy !== null} onClick={() => setAsking({ slug: entry.slug, kind: "no", text: "" })}>
+                <DsButton disabled={busy !== null} onClick={() => setAsking({ slug: entry.slug, loaded: entry.updatedAt, kind: "no", text: "" })}>
                   No
                 </DsButton>
               </div>

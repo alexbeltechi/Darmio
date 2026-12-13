@@ -40,6 +40,7 @@ import { CategoryInput } from "@/components/admin/category-input";
 import { MediaPicker } from "@/components/admin/media-picker";
 import { UnsavedChangesModal } from "@/components/admin/unsaved-changes-modal";
 import { announceSaved, useOnPublished } from "@/components/admin/publish/events";
+import { STALE_SAVE_MESSAGE } from "@/lib/cms/stale-save";
 import { largestImageUrl } from "@/lib/cms/media-url";
 import {
   CAROUSEL_MAX_SLIDES,
@@ -169,9 +170,13 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
         const res = await fetch(`/api/admin/collections/posts/entries/${entry.slug}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ data: carouselSavePayload(next, changedReview), stage: true }),
+          body: JSON.stringify({ data: carouselSavePayload(next, changedReview), stage: true, loadedUpdatedAt: entry.updatedAt }),
         });
         const json = await res.json();
+        if (res.status === 409) {
+          dsToast.error(STALE_SAVE_MESSAGE);
+          return false;
+        }
         if (!res.ok) throw new Error(json.error || res.statusText);
         setEntry(json.data);
         // The review is the server's: another tab may have answered since this one loaded.

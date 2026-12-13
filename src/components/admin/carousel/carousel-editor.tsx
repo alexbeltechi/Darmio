@@ -129,9 +129,20 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
     if (mine.slug !== (entry?.slug ?? slug)) {
       setEntry((e) => (e ? { ...e, slug: mine.slug } : e));
       if (!dirty) router.replace(`/admin/posts/${mine.slug}`);
+    } else if (!dirty) {
+      setReloadKey((k) => k + 1);
       return;
     }
-    if (!dirty) setReloadKey((k) => k + 1);
+    if (!dirty) return;
+    // Edits stay, but publishing moved the entry's updatedAt: take the new version (not the draft), or
+    // every later save sends the old one and is refused as stale.
+    fetch(`/api/admin/collections/posts/entries/${mine.slug}`)
+      .then((res) => res.json())
+      .then((json) => {
+        const fresh: Entry | undefined = json.data;
+        if (fresh) setEntry((e) => (e ? { ...e, slug: fresh.slug, updatedAt: fresh.updatedAt } : fresh));
+      })
+      .catch(() => undefined);
   });
 
   // Unsaved edits: the browser asks before a reload, and a link in the admin asks first, as in the article editor.

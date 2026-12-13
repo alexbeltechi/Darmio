@@ -11,6 +11,8 @@ import { getEntry, updateEntry } from "@/lib/db/entries";
 import { isCarousel } from "@/lib/cms/carousel";
 import { getAccessToken, markExpired } from "@/lib/db/integrations";
 import { getSiteSettings } from "@/lib/db/settings";
+import { getCurrentProject } from "@/lib/db/mongodb";
+import { effectivePostVisibility, visibilityOf } from "@/lib/cms/projects";
 import type { Block, Entry } from "@/lib/cms/types";
 import { AuthError, providers } from "./providers";
 import { PLATFORM_META, PLATFORMS, type Crosspost, type Platform, type Syndication, type SyndicationRecord } from "./types";
@@ -89,6 +91,11 @@ export async function syndicateEntry(
   if (entry.status !== "published") return { results: {}, error: "Only published posts can be cross-posted" };
   // A carousel is never posted to a channel from here: the owner exports its slides.
   if (isCarousel(entry.data)) return { entry, results: {} };
+  // A post that isn't public isn't announced elsewhere: its link would lead nowhere.
+  const project = await getCurrentProject();
+  if (effectivePostVisibility(entry, project ? visibilityOf(project) : "public") === "private") {
+    return { entry, results: {}, error: "Private posts aren't cross-posted" };
+  }
 
   const crosspost = (entry.data.crosspost as Crosspost | undefined) || {};
   const previous = (entry.data.syndication as Syndication | undefined) || {};

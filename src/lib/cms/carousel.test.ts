@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { carouselMayGoLive, showableCarousel, carouselWriteError, checkCarouselData, parseCarouselFields, readCarousel } from "./carousel";
+import { carouselMayGoLive, showableCarousel, carouselWriteError, checkCarouselData, parseCarouselFields, readCarousel, readReviewNote, carouselSavePayload, echoesStoredNote } from "./carousel";
 
 test("a carousel's slides get ids and keep their words", () => {
   const out = parseCarouselFields({ kind: "carousel", slides: [{ headline: "One", mediaId: "m1" }, { headline: "Two", line: "under" }] });
@@ -111,6 +111,25 @@ test("an approved live carousel can't be changed by an agent behind pending chan
   assert.equal(carouselWriteError({ actor: "user", before, live, toLive: { caption: "x" }, sent: [{ caption: "x" }], images: {} }), null);
 });
 
+test("reviewNote: the owner writes it, an agent is refused", () => {
+  const note = { text: "Shorter first line", kind: "change", at: "2026-12-10T00:00:00.000Z" };
+  assert.deepEqual(parseCarouselFields({ reviewNote: note }), { fields: { reviewNote: note } });
+  assert.ok("error" in parseCarouselFields({ reviewNote: { text: "", kind: "no", at: note.at } }));
+  const base = { kind: "carousel", slides: [{ id: "a", headline: "x" }], review: "ready" };
+  assert.equal(carouselWriteError({ actor: "agent", before: base, sent: [{ reviewNote: note }], images: {} })?.status, 403);
+  assert.equal(carouselWriteError({ actor: "user", before: base, sent: [{ reviewNote: note }], images: {} }), null);
+});
+
+test("reviewNote: null clears it (owner), an agent may hand back the same note", () => {
+  assert.deepEqual(parseCarouselFields({ reviewNote: null }), { fields: { reviewNote: null } });
+  const note = { text: "Shorter", kind: "change", at: "2026-12-10T00:00:00.000Z" };
+  assert.deepEqual(readReviewNote({ reviewNote: note }), note);
+  assert.equal(readReviewNote({ reviewNote: null }), undefined);
+  assert.equal(readCarousel({ kind: "carousel", slides: [], reviewNote: note }).reviewNote?.text, "Shorter");
+  const base = { kind: "carousel", slides: [{ id: "a", headline: "x" }], review: "ready" };
+  assert.equal(carouselWriteError({ actor: "agent", before: base, sent: [{ reviewNote: null }], images: {} })?.status, 403);
+});
+
 test("an agent can't slip past the checks by sending another kind in pending data", () => {
   // An approved, published carousel with pending changes; the exact payload: data {caption}, pendingData {kind: "article"}, no stage.
   const live = { kind: "carousel", review: "approved" };
@@ -123,4 +142,28 @@ test("an agent can't slip past the checks by sending another kind in pending dat
   assert.equal(carouselWriteError({ actor: "agent", before: ready, live: ready, toLive: { kind: "article" }, sent: [{ kind: "article" }], images: {} })?.status, 403);
   // The owner may turn it into an article.
   assert.equal(carouselWriteError({ actor: "user", before: ready, live: ready, toLive: { kind: "article" }, sent: [{ kind: "article" }], images: {} }), null);
+});
+
+test("saving as approved clears the review note; other saves keep it", () => {
+  const note = { text: "Shorter", kind: "change", at: "2026-12-10T00:00:00Z" };
+  assert.equal((carouselSavePayload({ review: "approved", reviewNote: note }) as Record<string, unknown>).reviewNote, null);
+  assert.equal("reviewNote" in carouselSavePayload({ review: "draft", reviewNote: note }), false);
+  assert.equal("reviewNote" in carouselSavePayload({ review: "ready", reviewNote: note }), false);
+});
+
+test("an agent echoing the note it read isn't refused; a different note is", () => {
+  const note = { text: "Shorter", kind: "change", at: "2026-12-10T00:00:00Z" };
+  assert.equal(echoesStoredNote(null, undefined), true);
+  assert.equal(echoesStoredNote(null, null), true);
+  assert.equal(echoesStoredNote(null, note), false);
+  assert.equal(echoesStoredNote({ ...note }, note), true);
+  assert.equal(echoesStoredNote({ ...note, text: "Other" }, note), false);
+});
+
+test("a save that didn't change the review leaves it out, so a stale tab can't undo an approval", () => {
+  const out = carouselSavePayload({ review: "ready", title: "T" }, false) as Record<string, unknown>;
+  assert.equal("review" in out, false);
+  assert.equal(out.title, "T");
+  assert.equal("reviewNote" in out, false);
+  assert.equal((carouselSavePayload({ review: "ready" }, true) as Record<string, unknown>).review, "ready");
 });

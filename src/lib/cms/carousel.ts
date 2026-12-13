@@ -7,7 +7,7 @@
  * in types.ts and rejected with the allowed values, never cast.
  */
 
-import { CAROUSEL_REVIEWS, type CarouselData, type CarouselReview, type CarouselSlide } from "./types";
+import { CAROUSEL_REVIEWS, type CarouselReviewNote, type CarouselData, type CarouselReview, type CarouselSlide } from "./types";
 
 /** At most this many slides: Instagram's own limit for a carousel. */
 export const CAROUSEL_MAX_SLIDES = 20;
@@ -17,6 +17,8 @@ export const CAROUSEL_HEADLINE_MAX = 200;
 export const CAROUSEL_LINE_MAX = 300;
 /** A caption's limit: Instagram's own. */
 export const CAROUSEL_CAPTION_MAX = 2200;
+/** The owner's note when sending a carousel back. */
+export const CAROUSEL_REVIEW_NOTE_MAX = 1000;
 
 /** Why a carousel can't go live, said wherever publishing it is refused. */
 export const CAROUSEL_NOT_APPROVED =
@@ -52,6 +54,52 @@ export function newCarouselData(): CarouselData {
   return { kind: "carousel", slides: [newCarouselSlide()], caption: "", review: "draft" };
 }
 
+/** A stored carousel's review note, or undefined when there is none or it isn't well formed. */
+export function readReviewNote(data: Record<string, unknown>): CarouselReviewNote | undefined {
+  const n = data.reviewNote;
+  if (!n || typeof n !== "object" || Array.isArray(n)) return undefined;
+  const { text, kind, at } = n as Record<string, unknown>;
+  if (typeof text !== "string" || !text.trim() || (kind !== "change" && kind !== "no") || typeof at !== "string") return undefined;
+  return { text, kind, at };
+}
+
+/**
+ * What the editor sends when it saves. The review note is the owner's answer, written from Home or by
+ * approving: the editor never sends the one it read (it may be stale, and would bring a cleared note
+ * back), and its `review` only when the owner changed it in this tab. Approving clears it (`reviewNote: null`, deleted from live data when the staged changes merge).
+ */
+export function carouselSavePayload<T extends { review?: unknown }>(
+  data: T,
+  changedReview = true,
+): Omit<T, "reviewNote"> | Omit<T, "reviewNote" | "review"> | (Omit<T, "reviewNote"> & { reviewNote: null }) {
+  const { reviewNote: _stale, ...rest } = data as T & { reviewNote?: unknown };
+  void _stale;
+  // A tab that's been open a while holds an old review: unless the owner changed it here, a save leaves it alone,
+  // so it can't undo an answer given elsewhere (Home's Yes).
+  if (!changedReview) {
+    const { review: _review, ...others } = rest;
+    void _review;
+    return others as Omit<T, "reviewNote" | "review">;
+  }
+  return data.review === "approved" ? { ...rest, reviewNote: null } : rest;
+}
+
+/** The editor's copy of a carousel without the review note it read: that note is only ever cleared from here, never kept. */
+export function withoutReviewNote<T extends object>(data: T): Omit<T, "reviewNote"> {
+  const { reviewNote: _note, ...rest } = data as T & { reviewNote?: unknown };
+  void _note;
+  return rest;
+}
+
+/**
+ * An agent handing back the note it read isn't writing one. Agents read the staged copy, where a
+ * cleared note shows as null, so null matches a note that's gone; anything else must equal the stored note.
+ */
+export function echoesStoredNote(sent: unknown, stored: unknown): boolean {
+  if (sent === null) return stored === undefined || stored === null;
+  return JSON.stringify(sent) === JSON.stringify(stored);
+}
+
 /** A stored carousel's own fields, cleaned for the editor: anything missing is filled in. */
 export function readCarousel(data: Record<string, unknown>): CarouselData {
   const slides = Array.isArray(data.slides) ? data.slides : [];
@@ -69,6 +117,7 @@ export function readCarousel(data: Record<string, unknown>): CarouselData {
     slides: read.length ? read : [newCarouselSlide()],
     caption: typeof data.caption === "string" ? data.caption : "",
     review: (CAROUSEL_REVIEWS as readonly string[]).includes(data.review as string) ? (data.review as CarouselReview) : "draft",
+    ...(readReviewNote(data) ? { reviewNote: readReviewNote(data) } : {}),
   };
 }
 
@@ -125,6 +174,19 @@ export function parseCarouselFields(
     fields.review = data.review as CarouselReview;
   }
 
+  if ("reviewNote" in data && data.reviewNote === null) {
+    // The owner clears it (on approving); an agent sending anything but the stored note is refused where it's written.
+    fields.reviewNote = null;
+  } else if ("reviewNote" in data) {
+    const n = data.reviewNote as Record<string, unknown> | null;
+    if (!n || typeof n !== "object" || Array.isArray(n)) return { error: "reviewNote must be an object: { text, kind, at }" };
+    if (typeof n.text !== "string" || !n.text.trim()) return { error: "reviewNote.text must be text" };
+    if (n.text.length > CAROUSEL_REVIEW_NOTE_MAX) return { error: `reviewNote.text is over ${CAROUSEL_REVIEW_NOTE_MAX} characters` };
+    if (n.kind !== "change" && n.kind !== "no") return { error: 'reviewNote.kind must be "change" or "no"' };
+    if (typeof n.at !== "string" || Number.isNaN(Date.parse(n.at))) return { error: "reviewNote.at must be a date" };
+    fields.reviewNote = { text: n.text.trim(), kind: n.kind, at: n.at };
+  }
+
   return { fields };
 }
 
@@ -133,7 +195,7 @@ export function carouselMediaIds(data: Pick<CarouselData, "slides">): string[] {
   return [...new Set(data.slides.map((s) => s.mediaId).filter((id): id is string => Boolean(id)))];
 }
 
-const CAROUSEL_KEYS = ["kind", "slides", "caption", "review"] as const;
+const CAROUSEL_KEYS = ["kind", "slides", "caption", "review", "reviewNote"] as const;
 
 /**
  * For the posts API: a post's `data` as sent, with a carousel's fields
@@ -148,7 +210,7 @@ export function checkCarouselData(
 ): { data: Record<string, unknown> | undefined } | { error: string } {
   if (!data || typeof data !== "object" || Array.isArray(data)) return { data: data as undefined };
   const d = data as Record<string, unknown>;
-  const touches = collection === "posts" && (d.kind === "carousel" || "slides" in d || "review" in d || (carousel && "caption" in d));
+  const touches = collection === "posts" && (d.kind === "carousel" || "slides" in d || "review" in d || "reviewNote" in d || (carousel && "caption" in d));
   if (!touches) return { data: d };
   const picked = Object.fromEntries(CAROUSEL_KEYS.filter((k) => k in d).map((k) => [k, d[k]]));
   const parsed = parseCarouselFields(picked);
@@ -196,7 +258,10 @@ export function carouselWriteError({
   if (actor === "agent" && stored && live && toLive && Object.assign({}, live, toLive).review === "approved") {
     return { status: 403, error: 'Only the owner approves a carousel: this one is approved, so set review to "ready" to change it' };
   }
-  const sentCarouselFields = sent.some((d) => "slides" in d || "review" in d);
+  if (actor === "agent" && sent.some((d) => "reviewNote" in d)) {
+    return { status: 403, error: "reviewNote is the owner's answer: agents read it and never write it. Make the change it asks for and set review to \"ready\" again" };
+  }
+  const sentCarouselFields = sent.some((d) => "slides" in d || "review" in d || "reviewNote" in d);
   if (!stored && !isCarousel(after)) {
     return sentCarouselFields ? { status: 400, error: 'slides and review are only for a carousel (data.kind: "carousel")' } : null;
   }

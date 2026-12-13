@@ -32,6 +32,7 @@ import { useProjects } from "@/components/admin/home/use-projects";
 import { usePlanner } from "@/components/admin/home/use-planner";
 import { PriorityButton, StatusButton, STATUS_ICONS } from "@/components/admin/home/plan-controls";
 import { PlannerPanel, type PlannerFilter } from "@/components/admin/home/planner-panel";
+import { ReadyForYou } from "@/components/admin/home/ready-for-you";
 import { MilestoneChip, milestoneText } from "@/components/admin/home/milestone";
 import {
   arrangeProjects,
@@ -388,6 +389,7 @@ function HomeProjects() {
       {/* The projects, and beside them the panel about all of them, under the top bar. */}
       <div className="flex flex-1 gap-ds-20">
       <div className="flex min-w-0 flex-1 flex-col">
+        <ReadyForYou />
         {list === null || layout === null ? (
           // Loading: the posts list's spinner, in the middle of the page like the empty states.
           <div className="flex flex-1 items-center justify-center">

@@ -36,6 +36,7 @@ import {
   cn,
   type DsThemeConfig,
 } from "@beltechi/parabola";
+import { CategoryInput } from "@/components/admin/category-input";
 import { MediaPicker } from "@/components/admin/media-picker";
 import { UnsavedChangesModal } from "@/components/admin/unsaved-changes-modal";
 import { announceSaved, useOnPublished } from "@/components/admin/publish/events";
@@ -46,12 +47,14 @@ import {
   carouselMediaIds,
   newCarouselSlide,
   readCarousel,
+  carouselSavePayload,
+  withoutReviewNote,
 } from "@/lib/cms/carousel";
 import { CAROUSEL_REVIEWS, type CarouselData, type CarouselReview, type CarouselSlide, type Entry, type MediaItem } from "@/lib/cms/types";
 import { CarouselSlideFrame } from "./carousel-slide";
 import { exportCarouselPngs } from "./carousel-export";
 
-type Draft = { title: string } & CarouselData;
+type Draft = { title: string; categories: string[] } & CarouselData;
 
 const REVIEW_OPTIONS = CAROUSEL_REVIEWS.map((value) => ({ value, label: CAROUSEL_REVIEW_LABELS[value] }));
 
@@ -95,7 +98,8 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
         const e: Entry = json.data;
         if (!live || !e) return;
         const data = { ...e.data, ...e.pendingData } as Record<string, unknown>;
-        const next: Draft = { title: String(data.title ?? ""), ...readCarousel(data) };
+        const categories = Array.isArray(data.categories) ? data.categories.filter((c): c is string => typeof c === "string") : [];
+        const next: Draft = { title: String(data.title ?? ""), categories, ...readCarousel(data) };
         setEntry(e);
         setDraft(next);
         setSaved(JSON.stringify(next));
@@ -112,6 +116,8 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
     };
   }, [slug, reloadKey]);
 
+  const draftRef = React.useRef<Draft | null>(null);
+  draftRef.current = draft;
   const dirty = draft !== null && JSON.stringify(draft) !== saved;
 
   // After a publish that included this carousel it may live under a new slug: saves must follow it, or
@@ -156,25 +162,35 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
   };
 
   const save = React.useCallback(
-    async (next: Draft = draft as Draft): Promise<boolean> => {
+    async (next: Draft = draft as Draft, changedReview = false): Promise<boolean> => {
       if (!entry || !next) return false;
       setSaving(true);
       try {
         const res = await fetch(`/api/admin/collections/posts/entries/${entry.slug}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ data: next, stage: true }),
+          body: JSON.stringify({ data: carouselSavePayload(next, changedReview), stage: true }),
         });
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || res.statusText);
         setEntry(json.data);
+        // The review is the server's: another tab may have answered since this one loaded.
+        const review = readCarousel({ ...json.data.data, ...json.data.pendingData }).review;
         // Edits made while the request was out are kept: the saved copy is what was sent, so they stay
         // unsaved, and only the status this save changed is laid over them.
         const base = draft;
-        setDraft((current) => (current === base || !current ? next : next.review !== base?.review ? { ...current, review: next.review } : current));
-        setSaved(JSON.stringify(next));
+        // The review note read at load is dropped: approving cleared it, and the editor never sends one.
+        const kept = { ...withoutReviewNote(next), review } as Draft;
+        setDraft((current) => (current === base || !current ? kept : review !== base?.review ? { ...withoutReviewNote(current), review } as Draft : current));
+        setSaved(JSON.stringify(kept));
         announceSaved();
         onSaved?.(json.data);
+        // Published under a new slug while edits were open: once they're saved, the address follows. Not
+        // while the owner has typed more during the save: the page reloads at the new address and would
+        // drop it, so the next save moves it (its saves already go to the new slug).
+        const typed = draftRef.current;
+        const untouched = !typed || JSON.stringify({ ...withoutReviewNote(typed), review }) === JSON.stringify(kept);
+        if (json.data.slug !== slug && untouched) router.replace(`/admin/posts/${json.data.slug}`);
         return true;
       } catch (error) {
         dsToast.error("Couldn't save the carousel", { description: error instanceof Error ? error.message : undefined });
@@ -183,7 +199,7 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
         setSaving(false);
       }
     },
-    [draft, entry, onSaved],
+    [draft, entry, onSaved, router, slug],
   );
 
   if (!draft || !theme) {
@@ -221,7 +237,7 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
   };
   const setReview = (review: CarouselReview) => {
     if (saving) return;
-    save({ ...draft, review });
+    save({ ...draft, review }, true);
   };
 
   const exportPngs = async (mode: "light" | "dark") => {
@@ -350,6 +366,9 @@ export function CarouselEditor({ slug, onClose, onSaved }: { slug: string; onClo
         </div>
 
         <div className={cn(DS_FIELDS_CLASS, "mt-ds-40")}>
+          <DsField label="Categories" required description="A post needs a category to go live.">
+            <CategoryInput value={draft.categories} onChange={(categories) => setDraft({ ...draft, categories })} />
+          </DsField>
           <DsField label="Caption" description="The text that goes with the carousel on a channel.">
             <DsTextarea value={draft.caption ?? ""} onChange={(e) => setDraft({ ...draft, caption: e.target.value })} placeholder="Caption" />
           </DsField>

@@ -4,7 +4,7 @@ import { listEntries, createEntry } from "@/lib/db/entries";
 import { slugify } from "@/lib/slug";
 import { pageSlugError } from "@/lib/db/page-slugs";
 import { getCollection } from "@/lib/cms/schema";
-import type { EntryStatus } from "@/lib/cms/types";
+import { CAROUSEL_REVIEWS, type EntryStatus } from "@/lib/cms/types";
 import { handleDatabaseError, isDatabaseError } from "@/lib/api/error-handler";
 import { getActor } from "@/lib/agent/actor";
 import { logActivity } from "@/lib/db/activity";
@@ -15,7 +15,7 @@ import { checkCarouselWrite } from "@/lib/cms/carousel-write";
 //
 // For agents, compact lists: `fields=slug,title,status` (or `fields=summary`
 // for the defaults) returns only those, from the version being edited.
-// `q=` filters by title or slug; `changes=1` keeps published posts with
+// `review=ready` keeps carousels in that review state. `q=` filters by title or slug; `changes=1` keeps published posts with
 // unpublished changes. Without `fields`, entries come back whole, as before.
 export async function GET(
   request: Request,
@@ -37,6 +37,9 @@ export async function GET(
     const offset = parseInt(searchParams.get("offset") || "0");
     const status = searchParams.get("status") as EntryStatus | null;
 
+    const reviewParam = searchParams.get("review");
+    const review = (CAROUSEL_REVIEWS as readonly string[]).includes(reviewParam ?? "") ? (reviewParam as string) : undefined;
+
     const fields = parsePostFields(searchParams.get("fields"));
     const q = searchParams.get("q")?.trim().toLowerCase();
     const changesOnly = searchParams.get("changes") === "1";
@@ -45,6 +48,7 @@ export async function GET(
     const filtering = Boolean(q || changesOnly);
     const listed = await listEntries(collection, {
       status: status || undefined,
+      review,
       limit: filtering ? 10000 : limit,
       offset: filtering ? 0 : offset,
       sortField: schema.admin.defaultSort.field,

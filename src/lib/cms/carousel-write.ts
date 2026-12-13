@@ -1,7 +1,7 @@
 import { getActor } from "@/lib/agent/actor";
 import { getMediaByIds } from "@/lib/cms/media";
-import { carouselWriteError, checkCarouselData, isCarousel, readCarousel, sentSlideMediaIds } from "@/lib/cms/carousel";
-import { listEntries } from "@/lib/db/entries";
+import { carouselWriteError, checkCarouselData, echoesStoredNote, isCarousel, readCarousel, sentSlideMediaIds } from "@/lib/cms/carousel";
+import { listEntries, mergeStaged } from "@/lib/db/entries";
 import type { Entry } from "@/lib/cms/types";
 
 /**
@@ -34,6 +34,11 @@ export async function checkCarouselWrite(
   const status = body.status ?? existing?.status;
   // As updateEntry decides it: `stage` on a published post that stays published writes into its unpublished changes.
   const staged = body.stage === true && existing?.status === "published" && status === "published";
+  // An agent handing back the note it read isn't writing one: only a different note is refused.
+  if (getActor(request) === "agent" && existing) {
+    const stored = mergeStaged(existing.data as Record<string, unknown>, existing.pendingData as Record<string, unknown> | undefined).reviewNote;
+    for (const d of sent) if ("reviewNote" in d && echoesStoredNote(d.reviewNote, stored)) delete d.reviewNote;
+  }
   const failure = carouselWriteError({
     actor: getActor(request),
     before: existing ? ({ ...existing.data, ...existing.pendingData } as Record<string, unknown>) : undefined,

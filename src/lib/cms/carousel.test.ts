@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { carouselMayGoLive, showableCarousel, carouselWriteError, checkCarouselData, parseCarouselFields, readCarousel, readReviewNote, carouselSavePayload, echoesStoredNote } from "./carousel";
+import { carouselIdsOf, carouselMayGoLive, showableCarousel, carouselWriteError, checkCarouselData, parseCarouselFields, readCarousel, readReviewNote, carouselSavePayload, echoesStoredNote } from "./carousel";
 
 test("a carousel's slides get ids and keep their words", () => {
   const out = parseCarouselFields({ kind: "carousel", slides: [{ headline: "One", mediaId: "m1" }, { headline: "Two", line: "under" }] });
@@ -174,4 +174,10 @@ test("a save that didn't change the review leaves it out, so a stale tab can't u
   assert.equal(out.title, "T");
   assert.equal("reviewNote" in out, false);
   assert.equal((carouselSavePayload({ review: "ready" }, true) as Record<string, unknown>).review, "ready");
+});
+
+test("an article's embedded carousels are its Carousel blocks' ids, once each", () => {
+  const blocks = [{ type: "carousel", carouselId: "a" }, { type: "text" }, { type: "carousel", carouselId: "a" }, { type: "carousel", carouselId: "b" }, { type: "carousel" }];
+  assert.deepEqual(carouselIdsOf(blocks), ["a", "b"]);
+  assert.deepEqual(carouselIdsOf(undefined), []);
 });

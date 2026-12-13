@@ -6,14 +6,14 @@
 
 import { getEntryMediaIds } from "@/lib/cms/entry-media";
 import { entryWriteFilter, STALE_SAVE_MESSAGE } from "@/lib/cms/stale-save";
-import { rememberForeignMedia } from "@/lib/db/foreign-media";
+import { foreignCarouselsByDb, rememberForeignCarousels, rememberForeignMedia } from "@/lib/db/foreign-media";
 import { getDb, getMongoClient, getSiteView, Collections, withoutId } from "@/lib/db/mongodb";
 import { parsePostVisibility, type PostVisibility } from "@/lib/cms/projects";
 import type { ContentSource, Entry, EntryStatus } from "@/lib/cms/types";
 import { getCollection, validateEntryData } from "@/lib/cms/schema";
 import { withSchemaVersion } from "@/lib/cms/schema-version";
 import { slugify } from "@/lib/slug";
-import { CAROUSEL_NOT_APPROVED, carouselMayGoLive } from "@/lib/cms/carousel";
+import { CAROUSEL_NOT_APPROVED, carouselIdsOf, carouselMayGoLive } from "@/lib/cms/carousel";
 
 /**
  * An entry as the public may see it: without `pendingData`, the edits to a
@@ -187,6 +187,32 @@ export async function getEntriesByIds(collection: string, ids: string[]): Promis
   const db = await getDb();
   const docs = await db.collection(Collections.ENTRIES).find({ collection, id: { $in: ids } }).toArray();
   return docs.map((doc) => withoutId<Entry>(doc));
+}
+
+/**
+ * The embedded carousels of a post shown from another project (set to
+ * Public there), for a visitor: only ids `publicPostsElsewhere` remembered,
+ * read from their own project, and only a published one set to Public there.
+ * Their pictures are remembered, so `getMediaByIds` finds them too.
+ */
+export async function getForeignCarouselsByIds(ids: string[]): Promise<Entry[]> {
+  if (!ids.length || !(await getSiteView())) return [];
+  const byDb = foreignCarouselsByDb(ids);
+  if (byDb.size === 0) return [];
+  const client = await getMongoClient();
+  const lists = await Promise.all(
+    [...byDb].map(async ([dbName, dbIds]) => {
+      const docs = await client
+        .db(dbName)
+        .collection(Collections.ENTRIES)
+        .find({ collection: "posts", id: { $in: dbIds }, status: "published", siteVisibility: "public" })
+        .toArray();
+      const entries = docs.map((doc) => withoutPending(withoutId<Entry>(doc)));
+      for (const entry of entries) rememberForeignMedia(getEntryMediaIds(entry), dbName);
+      return entries;
+    })
+  );
+  return lists.flat();
 }
 
 export async function createEntry(
@@ -495,7 +521,10 @@ async function publicPostsElsewhere(slug?: string, taken: ReadonlySet<string> = 
         .find({ collection: "posts", status: "published", siteVisibility: "public", ...(slug ? { slug } : {}) })
         .toArray();
       const posts = docs.map((doc) => publicEntry(withoutId<Entry>(doc)) as Entry);
-      for (const post of posts) rememberForeignMedia(getEntryMediaIds(post), project.dbName);
+      for (const post of posts) {
+        rememberForeignMedia(getEntryMediaIds(post), project.dbName);
+        rememberForeignCarousels(carouselIdsOf(post.data?.content), project.dbName);
+      }
       return posts;
     })
   );

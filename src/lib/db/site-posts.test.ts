@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { firstOfEachSlug, publicEntry } from "./entries";
+import { foreignCarouselsByDb, rememberForeignCarousels } from "./foreign-media";
 import type { Entry } from "../cms/types";
 
 describe("slugs on the public site", () => {
@@ -32,5 +33,14 @@ describe("an entry in public JSON", () => {
     assert.ok(!("reviewNote" in out.data));
     assert.equal(out.data.caption, "hi");
     assert.equal((entry.data as Record<string, unknown>).reviewNote, "too long, redo");
+  });
+});
+
+describe("carousels embedded in a post from another project", () => {
+  it("are looked up in the project the post came from, and only those remembered", () => {
+    rememberForeignCarousels(["c1", "c2"], "other-db");
+    const byDb = foreignCarouselsByDb(["c1", "c2", "never-seen"]);
+    assert.deepEqual([...byDb], [["other-db", ["c1", "c2"]]]);
+    assert.equal(foreignCarouselsByDb(["never-seen"]).size, 0);
   });
 });

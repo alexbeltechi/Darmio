@@ -1,7 +1,7 @@
 import { getMediaByIds } from "@/lib/cms/media";
 import { largestImageUrl } from "@/lib/cms/media-url";
-import { carouselMediaIds, readCarousel, showableCarousel } from "@/lib/cms/carousel";
-import { getEntriesByIds } from "@/lib/db/entries";
+import { carouselIdsOf, carouselMediaIds, readCarousel, showableCarousel } from "@/lib/cms/carousel";
+import { getEntriesByIds, getForeignCarouselsByIds } from "@/lib/db/entries";
 import { getSiteSettings, sitePublishedTheme } from "@/lib/db/settings";
 import type { DsSocial } from "@beltechi/parabola";
 import type { Block, Entry } from "@/lib/cms/types";
@@ -16,7 +16,7 @@ export type CarouselShow = {
 
 /** The carousels an article's blocks point at. */
 export function carouselBlockIds(blocks: Block[]): string[] {
-  return [...new Set(blocks.flatMap((b) => (b.type === "carousel" && b.carouselId ? [b.carouselId] : [])))];
+  return carouselIdsOf(blocks);
 }
 
 /** One carousel post's data (live, or with its changes in the preview) ready to draw. */
@@ -42,7 +42,11 @@ export async function carouselShow(entry: Entry, data: Record<string, unknown>):
  * One that's gone is simply missing, and its block draws nothing.
  */
 export async function loadCarouselShows(ids: string[], preview = false): Promise<Record<string, CarouselShow>> {
-  const entries = await getEntriesByIds("posts", ids);
+  const own = await getEntriesByIds("posts", ids);
+  // A post shown from another project brings its embeds from there (a visitor only).
+  const found = new Set(own.map((e) => e.id));
+  const elsewhere = preview ? [] : await getForeignCarouselsByIds(ids.filter((id) => !found.has(id)));
+  const entries = [...own, ...elsewhere];
   const shows = await Promise.all(
     entries.map(async (entry) => {
       const data = showableCarousel(entry, preview);

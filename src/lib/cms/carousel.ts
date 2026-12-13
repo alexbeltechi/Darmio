@@ -304,3 +304,10 @@ export function showableCarousel(entry: { status: string; siteVisibility?: strin
   return data;
 }
 
+
+/** The carousels an article's blocks embed, by id. */
+export function carouselIdsOf(blocks: unknown): string[] {
+  if (!Array.isArray(blocks)) return [];
+  const ids = blocks.flatMap((b) => (b && b.type === "carousel" && typeof b.carouselId === "string" && b.carouselId ? [b.carouselId] : []));
+  return [...new Set(ids)];
+}

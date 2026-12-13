@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { uploadMedia, deleteMedia, getMedia, replaceMediaReferences } from "@/lib/cms/media";
 import type { UploadMetadata } from "@/lib/cms/types";
 import { getActor } from "@/lib/agent/actor";
+import { agentMediaChangeError } from "@/lib/cms/carousel-write";
 import { logActivity } from "@/lib/db/activity";
 
 // POST /api/admin/media/[id]/replace - Replace media file and update all references
@@ -10,6 +11,9 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id: oldMediaId } = await params;
+
+  const refused = await agentMediaChangeError(request, [oldMediaId]);
+  if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status });
 
   try {
     const formData = await request.formData();

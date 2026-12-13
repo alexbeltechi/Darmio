@@ -17,6 +17,7 @@ import {
   MoreVertical,
   Replace,
   Play,
+  GalleryHorizontal,
 } from "lucide-react";
 
 import { CategoryInput } from "@/components/admin/category-input";
@@ -428,6 +429,9 @@ export function PostEditorForm({
         break;
       case "divider":
         newBlock = { type: "divider", id };
+        break;
+      case "carousel":
+        newBlock = { type: "carousel", id, carouselId: "" };
         break;
       default:
         return;
@@ -1177,6 +1181,9 @@ export function PostEditorForm({
                 </DsDropdownItem>
                 <DsDropdownItem iconLeft={Minus} onSelect={() => addBlock("divider")}>
                   Divider
+                </DsDropdownItem>
+                <DsDropdownItem iconLeft={GalleryHorizontal} onSelect={() => addBlock("carousel")}>
+                  Carousel
                 </DsDropdownItem>
               </DsDropdownContent>
             </DsDropdown>

@@ -3,6 +3,7 @@ import { getEntry, updateEntry } from "@/lib/db/entries";
 import { outline, parsePostMarkdown, postToMarkdown, resolveRefs } from "@/lib/agent/markdown";
 import { mediaLabeller, metaToData, workingContent } from "@/lib/agent/post-markdown-io";
 import { getActor } from "@/lib/agent/actor";
+import { CAROUSEL_NOT_BLOCKS, isCarousel } from "@/lib/cms/carousel";
 import { logActivity } from "@/lib/db/activity";
 
 type Params = { params: Promise<{ collection: string; slug: string }> };
@@ -33,6 +34,8 @@ export async function PUT(request: Request, { params }: Params) {
   }
   const entry = await getEntry(collection, slug);
   if (!entry) return NextResponse.json({ error: `${collection === "pages" ? "Page" : "Post"} not found` }, { status: 404 });
+  // A carousel's words and pictures go through the posts API, where who may approve is checked.
+  if (isCarousel({ ...entry.data, ...entry.pendingData })) return NextResponse.json({ error: CAROUSEL_NOT_BLOCKS }, { status: 409 });
 
   let content, meta;
   try {

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getEntry, withoutPending } from "@/lib/db/entries";
 import { getCollection } from "@/lib/cms/schema";
+import { carouselMayGoLive } from "@/lib/cms/carousel";
 
 export async function GET(
   request: Request,
@@ -22,8 +23,8 @@ export async function GET(
     return NextResponse.json({ error: "Entry not found" }, { status: 404 });
   }
 
-  // Only return published entries for public API
-  if (entry.status !== "published") {
+  // Only return published entries for public API (a carousel only as the owner approved it)
+  if (entry.status !== "published" || !carouselMayGoLive(entry.data)) {
     return NextResponse.json({ error: "Entry not found" }, { status: 404 });
   }
 

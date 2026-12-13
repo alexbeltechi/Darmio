@@ -18,9 +18,18 @@ export const CAROUSEL_LINE_MAX = 300;
 /** A caption's limit: Instagram's own. */
 export const CAROUSEL_CAPTION_MAX = 2200;
 
-/** Why a carousel can't go live yet, said wherever publishing is refused. */
-export const CAROUSEL_NOT_PUBLISHABLE =
-  "A carousel can't be published yet: the site has no slide viewer. Approve it and export its PNG slides instead.";
+/** Why a carousel can't go live, said wherever publishing it is refused. */
+export const CAROUSEL_NOT_APPROVED =
+  "A carousel goes live only once the owner has approved it. To change a live one, save the change as unpublished (stage) and the owner approves and publishes it.";
+
+/** A carousel may be live only as approved by the owner. */
+export function carouselMayGoLive(data: Record<string, unknown> | undefined | null): boolean {
+  return !isCarousel(data) || data?.review === "approved";
+}
+
+/** Said where a write made for an article's blocks (Markdown, block edits) meets a carousel. */
+export const CAROUSEL_NOT_BLOCKS =
+  "This post is a carousel: it has slides, not blocks or Markdown. Change it with PATCH /collections/posts/entries/{slug} (data.slides, data.caption), where its review rules apply.";
 
 /** How each state reads in the admin. */
 export const CAROUSEL_REVIEW_LABELS: Record<CarouselReview, string> = {
@@ -149,8 +158,10 @@ export function checkCarouselData(
 
 /**
  * What a write to a post would leave, checked for a carousel's rules before
- * it's saved: slides only on a carousel, never published (no slide viewer
- * yet), approved only by the owner, and each picture a Library image.
+ * it's saved: slides only on a carousel, approved only by the owner, and
+ * each picture a Library image. (Going live only once approved is checked
+ * where it's stored, `lib/db/entries.ts`, so publish, bulk publish and a
+ * schedule all meet it.)
  * `before` is the stored post's data (with its unpublished changes), `sent`
  * the cleaned data and pending data of the request that can be stored (a
  * create stores no pending data, so it isn't sent). `live` is the stored
@@ -165,7 +176,6 @@ export function carouselWriteError({
   live,
   toLive,
   sent,
-  status,
   images,
 }: {
   actor: "agent" | "user";
@@ -173,7 +183,6 @@ export function carouselWriteError({
   live?: Record<string, unknown>;
   toLive?: Record<string, unknown>;
   sent: Record<string, unknown>[];
-  status: string | undefined;
   /** The Library's kind for each picture id sent: "image", another kind, or missing (undefined). */
   images: Record<string, "image" | "other" | undefined>;
 }): { status: number; error: string } | null {
@@ -191,7 +200,6 @@ export function carouselWriteError({
   if (!stored && !isCarousel(after)) {
     return sentCarouselFields ? { status: 400, error: 'slides and review are only for a carousel (data.kind: "carousel")' } : null;
   }
-  if (status === "published") return { status: 400, error: CAROUSEL_NOT_PUBLISHABLE };
   // Which of the sent objects end up stored depends on the post's state (a draft keeps no separate
   // unpublished changes, for one), so every way they could land is checked: none may be approved.
   const landings = sent.length ? [...sent.map((d) => [d]), sent] : [[]];
@@ -217,3 +225,16 @@ export function sentSlideMediaIds(sent: Record<string, unknown>[]): string[] {
     ),
   ];
 }
+
+/**
+ * The version of a post a Carousel block may show, or null: on the site only
+ * a live, approved carousel (its live version); in the preview any carousel,
+ * with its unpublished changes.
+ */
+export function showableCarousel(entry: { status: string; data: object; pendingData?: object | null }, preview: boolean): Record<string, unknown> | null {
+  const data = (preview ? { ...entry.data, ...entry.pendingData } : entry.data) as Record<string, unknown>;
+  if (!isCarousel(data)) return null;
+  if (!preview && (entry.status !== "published" || !carouselMayGoLive(data))) return null;
+  return data;
+}
+

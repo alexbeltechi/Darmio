@@ -3,6 +3,7 @@ import { getEntry, updateEntry } from "@/lib/db/entries";
 import { findBlockIndex, outline, parseBlocks } from "@/lib/agent/markdown";
 import { mediaLabeller, workingContent } from "@/lib/agent/post-markdown-io";
 import { getActor } from "@/lib/agent/actor";
+import { CAROUSEL_NOT_BLOCKS, isCarousel } from "@/lib/cms/carousel";
 import { logActivity } from "@/lib/db/activity";
 import type { Block } from "@/lib/cms/types";
 
@@ -65,6 +66,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ co
   }
   const entry = await getEntry(collection, slug);
   if (!entry) return NextResponse.json({ error: "Post not found" }, { status: 404 });
+  // A carousel's words and pictures go through the posts API, where who may approve is checked.
+  if (isCarousel({ ...entry.data, ...entry.pendingData })) return NextResponse.json({ error: CAROUSEL_NOT_BLOCKS }, { status: 409 });
 
   let ops: Op[];
   try {

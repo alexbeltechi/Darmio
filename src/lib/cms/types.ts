@@ -35,7 +35,8 @@ export type BlockType =
   | "code"
   | "embed"
   | "callout"
-  | "list";
+  | "list"
+  | "carousel";
 
 // ============================================
 // Schema Types
@@ -327,6 +328,18 @@ export interface NewsletterBlock {
   source?: string;
 }
 
+/**
+ * One carousel shown in an article, by its id: a pointer, never a copy, so
+ * the article shows the carousel as it is now. On the site it shows only
+ * while the carousel is live; a deleted one shows nothing.
+ */
+export interface CarouselBlock {
+  type: "carousel";
+  id: string;
+  /** The carousel post's id ("" until one is picked). */
+  carouselId: string;
+}
+
 export type Block = (
   | TextBlock
   | ImageBlock
@@ -340,6 +353,7 @@ export type Block = (
   | CalloutBlock
   | ListBlock
   | NewsletterBlock
+  | CarouselBlock
 ) & {
   /** A short name a custom page asks for this block by ("intro", "photos"); see lib/cms/custom-pages.ts. */
   name?: string;

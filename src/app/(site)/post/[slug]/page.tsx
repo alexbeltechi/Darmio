@@ -3,6 +3,7 @@ import { getEntry, withoutPending } from "@/lib/db/entries";
 import { listCategories } from "@/lib/db/categories";
 import { getSiteSettings } from "@/lib/db/settings";
 import { PostView } from "@/components/site/post-view";
+import { carouselMayGoLive } from "@/lib/cms/carousel";
 
 // Use ISR - regenerate every 60 seconds for instant navigation
 export const revalidate = 60;
@@ -20,7 +21,8 @@ export default async function PostPage({ params }: PostPageProps) {
     listCategories(),
     getSiteSettings(),
   ]);
-  if (!post || post.status !== "published") notFound();
+  // A carousel is live only as the owner approved it.
+  if (!post || post.status !== "published" || !carouselMayGoLive(post.data)) notFound();
 
   return <PostView post={post} allCategories={allCategories} settings={settings} />;
 }

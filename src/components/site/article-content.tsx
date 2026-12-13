@@ -6,6 +6,8 @@ import { extractFootnotes, footnoteId, footnoteRefId } from "@/lib/cms/footnotes
 import { galleryIsFull, READING_WIDTH } from "@/lib/cms/justified-rows";
 import { Gallery } from "@/components/shared/gallery";
 import { FadeInOnScroll } from "@/components/shared/fade-in-on-scroll";
+import { CarouselViewer } from "@/components/site/carousel-viewer";
+import type { ArticleCarousels } from "@/lib/cms/carousel-show";
 import type { Block, GalleryBlock, MediaItem } from "@/lib/cms/types";
 
 interface ArticleContentProps {
@@ -13,6 +15,8 @@ interface ArticleContentProps {
   mediaItems: MediaItem[];
   /** The admin preview: empty galleries show as placeholders instead of nothing. */
   preview?: boolean;
+  /** For Carousel blocks; a block whose carousel isn't here (deleted, not live) draws nothing. */
+  carousels?: ArticleCarousels;
 }
 
 // READING_WIDTH (lib/cms/justified-rows.ts), written out for Tailwind.
@@ -31,7 +35,7 @@ const READING_COLUMN = "mx-auto w-full max-w-[700px]";
  * numbers there and a numbered list under a rule at the end, in small text,
  * each note with a way back to its number.
  */
-export function ArticleContent({ blocks: written, mediaItems, preview = false }: ArticleContentProps) {
+export function ArticleContent({ blocks: written, mediaItems, preview = false, carousels }: ArticleContentProps) {
   const { blocks, notes } = extractFootnotes(written);
   const mediaMap = new Map<string, MediaItem>();
   mediaItems.forEach((item) => mediaMap.set(item.id, item));
@@ -167,6 +171,16 @@ export function ArticleContent({ blocks: written, mediaItems, preview = false }:
                 />
               </FadeInOnScroll>
             );
+
+          case "carousel": {
+            const show = carousels?.shows[block.carouselId];
+            if (!show || !carousels) return null;
+            return (
+              <FadeInOnScroll key={block.id} className={READING_COLUMN}>
+                <CarouselViewer show={show} social={carousels.social} name={carousels.name} />
+              </FadeInOnScroll>
+            );
+          }
 
           default:
             return null;

@@ -9,7 +9,7 @@ import type { ContentSource, Entry, EntryStatus } from "@/lib/cms/types";
 import { getCollection, validateEntryData } from "@/lib/cms/schema";
 import { withSchemaVersion } from "@/lib/cms/schema-version";
 import { slugify } from "@/lib/slug";
-import { CAROUSEL_NOT_PUBLISHABLE, isCarousel } from "@/lib/cms/carousel";
+import { CAROUSEL_NOT_APPROVED, carouselMayGoLive } from "@/lib/cms/carousel";
 
 /**
  * An entry as the public may see it: without `pendingData`, the edits to a
@@ -109,6 +109,14 @@ export async function getEntry(
   return withoutId<Entry>(doc);
 }
 
+/** Several entries of a collection by id, in no particular order; ids not found are left out. */
+export async function getEntriesByIds(collection: string, ids: string[]): Promise<Entry[]> {
+  if (!ids.length) return [];
+  const db = await getDb();
+  const docs = await db.collection(Collections.ENTRIES).find({ collection, id: { $in: ids } }).toArray();
+  return docs.map((doc) => withoutId<Entry>(doc));
+}
+
 export async function createEntry(
   collection: string,
   data: {
@@ -131,7 +139,7 @@ export async function createEntry(
 
   // Validate data against schema (required fields only enforced when publishing)
   const status = data.status || "draft";
-  if (status === "published" && isCarousel(data.data)) return { error: CAROUSEL_NOT_PUBLISHABLE };
+  if (status === "published" && !carouselMayGoLive(data.data)) return { error: CAROUSEL_NOT_APPROVED };
   const validation = validateEntryData(schema, data.data, status);
   if (!validation.valid) {
     return { error: validation.errors.join(", ") };
@@ -236,8 +244,9 @@ export async function updateEntry(
   else if (pendingUpdate && pendingData) pendingData = { ...pendingData, ...pendingUpdate };
 
   // Validate what will be live. Staged edits are checked when they're published.
-  // No slide viewer on the site yet, so a carousel never goes live (publish, bulk publish, a schedule).
-  if (status === "published" && isCarousel({ ...mergedData, ...pendingData })) return { error: CAROUSEL_NOT_PUBLISHABLE };
+  // A carousel is live only as the owner approved it (publish, bulk publish, a schedule). Unpublished changes
+  // staged beside a live one don't count until they're published.
+  if (status === "published" && !carouselMayGoLive(mergedData)) return { error: CAROUSEL_NOT_APPROVED };
   const validation = validateEntryData(schema, mergedData, status);
   if (!validation.valid) {
     return { error: validation.errors.join(", ") };
@@ -330,8 +339,8 @@ export async function getPublishedEntries(
   const db = await getDb();
   const entriesCollection = db.collection(Collections.ENTRIES);
 
-  // A carousel stays off the site until it has a slide viewer, even one published before that was refused.
-  const filter: Record<string, unknown> = { status: "published", "data.kind": { $ne: "carousel" } };
+  // A carousel live without the owner's yes (published before that was checked) stays off the site.
+  const filter: Record<string, unknown> = { status: "published", $or: [{ "data.kind": { $ne: "carousel" } }, { "data.review": "approved" }] };
   if (collection) {
     filter.collection = collection;
   }

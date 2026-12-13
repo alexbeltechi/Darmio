@@ -3,6 +3,7 @@
 import { ChevronDown, ChevronUp, Trash2 } from "lucide-react";
 import { DsButton, DsCheckbox, DsDivider, DsInput, DsTextarea } from "@beltechi/parabola";
 import { DsRichText } from "@beltechi/parabola/primitives/rich-text";
+import { CarouselBlockField } from "@/components/admin/carousel/carousel-block-field";
 import { GalleryBlockEditor, LayoutSettingsPopover } from "@/components/admin/gallery-block-editor";
 import type { Block, GalleryBlock, MediaItem } from "@/lib/cms/types";
 
@@ -27,6 +28,8 @@ function isBlockEmpty(block: Block): boolean {
       return !block.url.trim();
     case "quote":
       return !block.text.trim();
+    case "carousel":
+      return !block.carouselId;
     default:
       return false;
   }
@@ -82,6 +85,8 @@ export function ContentBlockEditor({
         return "Divider";
       case "newsletter":
         return "Newsletter";
+      case "carousel":
+        return "Carousel";
       default:
         return block.type;
     }
@@ -231,6 +236,8 @@ export function ContentBlockEditor({
             </div>
           </div>
         )}
+
+        {block.type === "carousel" && <CarouselBlockField carouselId={block.carouselId} onPick={(carouselId) => onUpdate({ carouselId })} />}
 
         {block.type === "gallery" && (
           <GalleryBlockEditor

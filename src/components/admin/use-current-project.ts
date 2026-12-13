@@ -19,7 +19,7 @@ export function useCurrentProject() {
       .then((json) => {
         const projects: ProjectSummary[] = json?.data?.projects ?? [];
         const project = projects.find((p) => p.slug === json?.data?.current);
-        setState(project ? { project, onSite: projects[0]?.slug === project.slug } : null);
+        setState(project ? { project, onSite: projects.find((p) => p.visibility === "public")?.slug === project.slug } : null);
       })
       .catch(() => {});
   }, []);

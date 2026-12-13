@@ -30,7 +30,7 @@ const toDate = (day: string) => {
 };
 const toDay = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-const shortDay = (day: string) => toDate(day).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+export const shortDay = (day: string) => toDate(day).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
 /** How far a milestone is: a short line that fills left to right. Faint with nothing to count against. */
 export function MilestoneLine({ plan, className }: { plan: ProjectPlan | undefined; className?: string }) {

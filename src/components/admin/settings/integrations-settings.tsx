@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Copy, ExternalLink, Plus, X } from "lucide-react";
 import { AiInstructions, SettingsSection } from "./settings-section";
 import { KitSection } from "./kit-settings";
+import { BrainSection } from "./brain-settings";
 import { DsButton, DsConfirmDialog, DsDivider, DsInput, DsPill, DsSelect, DsSwitch, dsToast } from "@beltechi/parabola";
 import { PLATFORM_ICONS } from "@/components/admin/post-crosspost";
 import { formatRelativeTime } from "@/lib/utils";
@@ -31,8 +32,8 @@ function daysUntil(iso: string): number {
 
 /**
  * Settings → Integrations. One card per platform (anchored `#x`, `#linkedin`,
- * which the post editor links to) and one for Kit, the newsletter list
- * (`#kit`), then the Link back presets.
+ * which the post editor links to), one for Kit, the newsletter list
+ * (`#kit`), and one for the brain the planner reads (`#brain`), then the Link back presets.
  */
 export function IntegrationsSettings() {
   return (
@@ -123,6 +124,8 @@ function ConnectionsCard() {
         })}
         <DsDivider />
         <KitSection />
+        <DsDivider />
+        <BrainSection />
 
       <DsConfirmDialog
         open={!!confirmDisconnect}

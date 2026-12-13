@@ -10,6 +10,7 @@ import {
   EyeOff,
   FileText,
   Film,
+  GalleryHorizontal,
   Loader2,
   MoreVertical,
   Plus,
@@ -42,10 +43,11 @@ import { publishPosts, useOnPublished, useOnSaved } from "@/components/admin/pub
 import { PostBulkEditModal, type PostBulkUpdates } from "./post-bulk-edit-modal";
 import { usePostDelete } from "./post-delete-dialog";
 import { getPreviewCandidateIds, getPreviewText } from "@/components/site/post-grid-shared";
-import type { Entry, MediaItem } from "@/lib/cms/types";
+import type { Entry, MediaItem, PostKind } from "@/lib/cms/types";
 import { cn } from "@/lib/utils";
 import { thumbnailUrl } from "@/lib/cms/media-url";
 import { fetchAll } from "@/lib/api/fetch-all";
+import { CAROUSEL_NOT_PUBLISHABLE, CAROUSEL_REVIEW_LABELS, isCarousel, newCarouselData, readCarousel } from "@/lib/cms/carousel";
 
 const ITEMS_PER_PAGE = 40;
 const LIST_HREF = "/admin/posts";
@@ -69,8 +71,8 @@ const SORT_LABELS: Record<SortOption, string> = {
 type PostsWorkspaceContext = {
   /** Re-fetch the list, e.g. after the editor saves or deletes. */
   refresh: () => void;
-  /** Create an empty draft and open it. */
-  createPost: () => void;
+  /** Create an empty draft (an article, or a carousel) and open it. */
+  createPost: (kind?: PostKind) => void;
   /** Leave the open post for the list (or the empty pane beside it). */
   closePost: () => void;
 };
@@ -116,7 +118,8 @@ const writeEmptyDrafts = (slugs: string[]) => {
 function isEmptyDraft(entry: Entry): boolean {
   const d = entry.data as Record<string, unknown>;
   const blank = (v: unknown) => (Array.isArray(v) ? v.length === 0 : !v || (typeof v === "string" && !v.trim()));
-  return entry.status === "draft" && blank(d.title) && blank(d.content) && blank(d.categories) && blank(d.tags) && blank(d.previewImage);
+  const slidesBlank = !isCarousel(d) || readCarousel(d).slides.every((s) => !s.mediaId && !s.headline.trim() && !s.line?.trim());
+  return entry.status === "draft" && blank(d.title) && blank(d.content) && blank(d.categories) && blank(d.tags) && blank(d.previewImage) && slidesBlank && blank(d.caption);
 }
 
 /** "Dec 2, 2026 at 16:02", or just the date for a date-only value. */
@@ -146,10 +149,36 @@ function PostPills({ entry }: { entry: Entry }) {
   return (
     <>
       {entry.source?.origin === "agent" && <DsPill variant="highlight">{agentName(entry.source.agent)}</DsPill>}
-      {entry.status === "draft" && <DsPill variant="dark">Draft</DsPill>}
+      {/* A carousel isn't published, so it shows where it is on its way to a yes instead. */}
+      {isCarousel(entry.data) ? (
+        <DsPill variant={readCarousel(entry.data).review === "draft" ? "dark" : "light"}>{CAROUSEL_REVIEW_LABELS[readCarousel(entry.data).review]}</DsPill>
+      ) : (
+        entry.status === "draft" && <DsPill variant="dark">Draft</DsPill>
+      )}
       {entry.status === "published" && entry.pendingData && <DsPill variant="light">Changes</DsPill>}
       {entry.status === "archived" && <DsPill variant="light">Archived</DsPill>}
     </>
+  );
+}
+
+/** New post: an article (a title and blocks) or a carousel (slides). */
+function NewPostMenu({ creating, onCreate, label }: { creating: boolean; onCreate: (kind: PostKind) => void; label: string }) {
+  return (
+    <DsDropdown>
+      <DsDropdownTrigger asChild>
+        <DsButton iconLeft={Plus} loading={creating}>
+          {label}
+        </DsButton>
+      </DsDropdownTrigger>
+      <DsDropdownContent align="end">
+        <DsDropdownItem iconLeft={FileText} onSelect={() => onCreate("article")}>
+          Article
+        </DsDropdownItem>
+        <DsDropdownItem iconLeft={GalleryHorizontal} onSelect={() => onCreate("carousel")}>
+          Carousel
+        </DsDropdownItem>
+      </DsDropdownContent>
+    </DsDropdown>
   );
 }
 
@@ -294,7 +323,7 @@ export function PostsWorkspace({ children }: { children: React.ReactNode }) {
   const [confirm, confirmDialog] = useDsConfirm();
   const [deletePosts, deleteDialog] = usePostDelete();
   const [creating, setCreating] = React.useState(false);
-  const createPost = React.useCallback(async () => {
+  const createPost = React.useCallback(async (kind: PostKind = "article") => {
     setCreating(true);
     try {
       const res = await fetch("/api/admin/collections/posts/entries", {
@@ -302,7 +331,14 @@ export function PostsWorkspace({ children }: { children: React.ReactNode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           status: "draft",
-          data: { title: "", content: [], categories: [], tags: "", date: new Date().toISOString() },
+          data: {
+            title: "",
+            content: [],
+            categories: [],
+            tags: "",
+            date: new Date().toISOString(),
+            ...(kind === "carousel" ? newCarouselData() : {}),
+          },
         }),
       });
       if (!res.ok) throw new Error("Couldn't create post");
@@ -433,8 +469,15 @@ export function PostsWorkspace({ children }: { children: React.ReactNode }) {
 
     setActionLoading("bulk");
     try {
+      let count = selected.length;
       if (action === "publish") {
-        await publishSlugs(selected.map((e) => e.slug));
+        const carousels = selected.filter((e) => isCarousel({ ...e.data, ...e.pendingData }));
+        if (carousels.length > 0) {
+          dsToast(`${carousels.length === 1 ? "A carousel was" : `${carousels.length} carousels were`} left out`, { description: CAROUSEL_NOT_PUBLISHABLE });
+        }
+        const articles = selected.filter((e) => !carousels.includes(e));
+        if (articles.length > 0) await publishSlugs(articles.map((e) => e.slug));
+        count = articles.length;
       } else if (action === "unpublish") {
         await Promise.all(selected.map((entry) => patchStatus(entry, "draft")));
         await fetchEntries();
@@ -446,7 +489,7 @@ export function PostsWorkspace({ children }: { children: React.ReactNode }) {
       }
       setSelectedIds(new Set());
       const done = { publish: "Published", unpublish: "Unpublished", duplicate: "Duplicated" }[action];
-      dsToast.success(`${done} ${selected.length} posts`);
+      if (count > 0) dsToast.success(`${done} ${count} posts`);
     } catch (error) {
       console.error(`Failed to ${action}:`, error);
       dsToast.error(`Couldn't ${action} some posts`, { description: error instanceof Error ? error.message : undefined });
@@ -501,9 +544,7 @@ export function PostsWorkspace({ children }: { children: React.ReactNode }) {
               <h1 className="min-w-0 flex-1 truncate text-p text-ds-fg">
                 Posts {!loading && `(${filteredEntries.length})`}
               </h1>
-              <DsButton iconLeft={Plus} loading={creating} onClick={createPost}>
-                Post
-              </DsButton>
+              <NewPostMenu creating={creating} onCreate={createPost} label="Post" />
               <AdminMenuButton />
             </div>
 
@@ -628,9 +669,7 @@ export function PostsWorkspace({ children }: { children: React.ReactNode }) {
               action={
                 !searchQuery &&
                 !hasActiveFilters && (
-                  <DsButton iconLeft={Plus} loading={creating} onClick={createPost}>
-                    New post
-                  </DsButton>
+                  <NewPostMenu creating={creating} onCreate={createPost} label="New post" />
                 )
               }
             >
@@ -668,7 +707,7 @@ export function PostsWorkspace({ children }: { children: React.ReactNode }) {
                         />
                       }
                       thumbnail={thumb.url}
-                      thumbnailIcon={thumb.isVideo ? Film : FileText}
+                      thumbnailIcon={isCarousel(entry.data) ? GalleryHorizontal : thumb.isVideo ? Film : FileText}
                       title={title}
                       pill={<PostPills entry={entry} />}
                       meta={formatPostDate(entry)}
@@ -688,12 +727,15 @@ export function PostsWorkspace({ children }: { children: React.ReactNode }) {
                             <DsDropdownItem iconLeft={Copy} onSelect={() => handleDuplicate(entry)}>
                               Duplicate
                             </DsDropdownItem>
-                            <DsDropdownItem
-                              iconLeft={entry.status === "published" ? EyeOff : Eye}
-                              onSelect={() => handleToggleStatus(entry)}
-                            >
-                              {entry.status === "published" ? "Unpublish" : "Publish"}
-                            </DsDropdownItem>
+                            {/* A carousel isn't published yet (no slide viewer on the site). */}
+                            {(entry.status === "published" || !isCarousel(entry.data)) && (
+                              <DsDropdownItem
+                                iconLeft={entry.status === "published" ? EyeOff : Eye}
+                                onSelect={() => handleToggleStatus(entry)}
+                              >
+                                {entry.status === "published" ? "Unpublish" : "Publish"}
+                              </DsDropdownItem>
+                            )}
                             <DsDropdownSeparator />
                             <DsDropdownItem tone="danger" iconLeft={Trash2} onSelect={() => handleDelete(entry)}>
                               Delete

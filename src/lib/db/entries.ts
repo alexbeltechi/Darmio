@@ -9,6 +9,7 @@ import type { ContentSource, Entry, EntryStatus } from "@/lib/cms/types";
 import { getCollection, validateEntryData } from "@/lib/cms/schema";
 import { withSchemaVersion } from "@/lib/cms/schema-version";
 import { slugify } from "@/lib/slug";
+import { CAROUSEL_NOT_PUBLISHABLE, isCarousel } from "@/lib/cms/carousel";
 
 /**
  * An entry as the public may see it: without `pendingData`, the edits to a
@@ -130,6 +131,7 @@ export async function createEntry(
 
   // Validate data against schema (required fields only enforced when publishing)
   const status = data.status || "draft";
+  if (status === "published" && isCarousel(data.data)) return { error: CAROUSEL_NOT_PUBLISHABLE };
   const validation = validateEntryData(schema, data.data, status);
   if (!validation.valid) {
     return { error: validation.errors.join(", ") };
@@ -234,6 +236,8 @@ export async function updateEntry(
   else if (pendingUpdate && pendingData) pendingData = { ...pendingData, ...pendingUpdate };
 
   // Validate what will be live. Staged edits are checked when they're published.
+  // No slide viewer on the site yet, so a carousel never goes live (publish, bulk publish, a schedule).
+  if (status === "published" && isCarousel({ ...mergedData, ...pendingData })) return { error: CAROUSEL_NOT_PUBLISHABLE };
   const validation = validateEntryData(schema, mergedData, status);
   if (!validation.valid) {
     return { error: validation.errors.join(", ") };
@@ -326,7 +330,8 @@ export async function getPublishedEntries(
   const db = await getDb();
   const entriesCollection = db.collection(Collections.ENTRIES);
 
-  const filter: Record<string, unknown> = { status: "published" };
+  // A carousel stays off the site until it has a slide viewer, even one published before that was refused.
+  const filter: Record<string, unknown> = { status: "published", "data.kind": { $ne: "carousel" } };
   if (collection) {
     filter.collection = collection;
   }

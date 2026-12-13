@@ -96,6 +96,10 @@ export function getPreviewCandidateIds(post: Entry): string[] {
   const ids: string[] = [];
   const override = post.data.previewImage as string | undefined;
   if (override) ids.push(override);
+  // A carousel shows as its first picture.
+  const slides = Array.isArray(post.data.slides) ? (post.data.slides as { mediaId?: string }[]) : [];
+  const firstSlide = slides.find((s) => s?.mediaId)?.mediaId;
+  if (firstSlide && !ids.includes(firstSlide)) ids.push(firstSlide);
 
   for (const block of getBlocks(post)) {
     const first =

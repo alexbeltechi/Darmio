@@ -46,7 +46,27 @@ Base: /api/admin. Auth: \`Authorization: Bearer $CMS_AGENT_TOKEN\`.
 - DELETE /collections/posts/entries/{slug}               Delete a post; its media stays unless listed in {"deleteMedia":[ids]}.
        ?dryRun=1 first: "media" is what only this post uses, "keptMedia" what others also use (never deleted).
        Show the owner that list and ask; send deleteMedia only with ids they said yes to.
+- PATCH /collections/posts/entries/{slug} {"siteVisibility":"project"|"public"|"private"}   Whether the public site shows this post, live at once. "project" (the default, and what no value means) follows its project; "public" shows it even when its project is private, on its own, with no project name or link; "private" hides it even when the project is public. Also accepted when creating (POST /collections/posts/entries). Read it back on the entry (absent means "project"). Change it only when the owner says so. (The entry's older "visibility" field says nothing; use siteVisibility.)
+- PATCH /projects/{slug} {"visibility":"public"|"private"}   Whether the site shows the whole project (new projects are private). Only when the owner asks.
 - GET  /activity?limit=50                               Recent changes
+
+## Carousels
+A carousel is a post of slides, drawn by the theme's Social rules (frame, edge, text on pictures, fonts, signature): never give a slide a font, size or colour. Make the whole draft, then hand it over as ready; the owner approves it.
+- POST /collections/posts/entries  {"status":"draft","data":{"kind":"carousel","title":"...","caption":"...","review":"ready","slides":[{"mediaId":"<Library id>","headline":"...","line":"..."},{"headline":"..."}]}}
+       A slide without mediaId sits on the theme's plain colour. headline is short (up to 200 characters), line optional (up to 300). *stars* around a word say it in the second text colour when the theme is two-tone. At most 20 slides; ids are given to slides that have none.
+       Every mediaId must be a picture in the Library. caption is up to 2,200 characters. A carousel has at least one slide.
+       review: draft (still being made), ready (finished, waiting for the owner), approved (the owner said yes). Only the owner approves: an agent setting approved, or changing an approved carousel without setting review back to ready, gets 403.
+       A carousel goes live only once approved: status "published" and /publish are refused (400) until review is approved, so in practice the owner publishes it. On the site its post page shows the slides one at a time (swipe, arrows, keys) with the caption under them; feeds show its first picture.
+- reviewNote: when the owner answers a ready carousel with Change or No, data.reviewNote is {"text":"...","kind":"change"|"no","at":"<ISO date>"} and review goes back to draft. Read it with GET (it shows in data), make the change, set review "ready" again. Only the owner writes it: an agent sending reviewNote gets 403.
+- PATCH /collections/posts/entries/{slug}  {"data":{"slides":[...]}} replaces the slides (send them all, with their ids); {"data":{"review":"ready"}} changes only that.
+       On a live carousel send "stage":true with your change and review "ready": it waits as unpublished changes for the owner, and the live slides stay as approved. An unstaged change that would leave it live unapproved is refused.
+- Replacing or deleting a Library picture that is a slide of an approved carousel (POST /media/{id}/replace, DELETE /media/{id}) gets 403: upload the new picture and set it on the slide instead, with review "ready" (staged if the carousel is live).
+- A carousel has no blocks: Markdown and block edits (PUT .../markdown, PATCH .../blocks) on it get 409; change it through PATCH /collections/posts/entries/{slug}.
+- A carousel is never cross-posted: crosspost is dropped from a carousel's writes, and publishing one posts nowhere.
+- In a post or a page, a carousel is a block that points at it by id (never a copy; it shows the carousel as it is now):
+       ::carousel id=<carousel post id>   (as JSON: {"type":"carousel","carouselId":"<id>"})
+       On the site the block shows only while that carousel is live; a deleted one shows nothing.
+- Nothing is posted to social networks from here: an approved carousel's slides are exported as PNG by the owner.
 
 ## Pages
 Pages live at /<slug> and use the same blocks and Markdown as posts. Front matter: title, slug, description, docs (comma-separated doc ids), and the page's format and place:
@@ -121,6 +141,7 @@ The quote.
 ::video media=MEDIA_ID caption="..."
 ::youtube url="https://..." caption="..."
 ::newsletter heading="Get new work by email" text="One email a month." button=Subscribe list=news source=about   (a sign-up form posting to this CMS's POST /api/subscribe; every attribute optional; source defaults to the page's path)
+::carousel id=<carousel post id>   (one carousel, pointed at by id: see Carousels)
 \`\`\`
 - \`<!-- block:ID -->\` keeps a block's identity when writing back; leave it off for new blocks.
 - In a gallery the image text is only a label; edit a file's caption with PATCH /media/{id}.
@@ -141,6 +162,14 @@ The rule for a custom page: **everything a reader reads or sees as content stays
 - Then point the post at it: PATCH /collections/posts/entries/{slug} {"data":{"customPage":{"key":"<key>"}}}. \`"off":true\` beside the key shows the standard layout and keeps the page.
 - Check it both ways before you say it's done: /post/{slug}/preview?page=custom and ?page=standard. With the page off the post must still read, complete.
 - Afterwards, tell the owner which pieces turned out useful for any post: those are candidates for rung 2.
+
+## The brain (Home's planner)
+When the owner has set up a brain (Settings › Integrations › Brain: a GitHub repo and a token, kept on the server), Home shows that repo's open milestones whose description carries, after its first line, \`Rank: <n>\`, \`Top milestone: <sentence>\`, \`Now: <text>\` and \`By: <YYYY-MM-DD>\`. Read and change them here, not on GitHub, so Home's short cache stays right; the token never leaves the server.
+- GET   /brain/milestones                               { data: { state: "connected", repo, canWrite, milestones: [{ number, title, url, rank, top, now, by }] } } by Rank (none last); reads every page of milestones; { data: null } with no brain; { data: { state: "rejected", error } } when GitHub refused the token (the owner pastes a new one in Settings). ?fresh=1 skips the 30-second cache. 502 { error } when GitHub fails otherwise.
+- PATCH /brain/milestones/{number} {"now":"4 paid · 1 application"}   Writes only the Now line of that milestone's description. Keep the owner's note after the number.
+- PATCH /brain/milestones/{number} {"move":"up"|"down"}               Swaps its Rank with its neighbour's; only when they tie or one has none is the list numbered 1, 2, 3…. Only Rank lines change; a half-done move is put back, or the error says so. Moving is the owner's call: do it only when asked.
+- canWrite is null until the first change: GitHub doesn't show a token's own Issues permission beforehand and has no dry run. A write GitHub refuses answers 403 and sets canWrite false (Home goes read-only); a write that goes through sets it true again. Keep the note when you change Now; one without a leading number is rewritten whole, never stepped.
+- Update Now when you see the number move; both are logged (GET /activity) as brain.now and brain.rank.
 
 ## Categories (id: label)
 ${categories.map((c) => `- ${c.id}: ${c.label}`).join("\n")}

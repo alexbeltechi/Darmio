@@ -77,6 +77,8 @@ with `update`, never in the copy first.
 | A slug or file name from text | `slugify` from `@/lib/slug` | lint: no other `slugify` |
 | A new id | `crypto.randomUUID()` | lint: no `uuid`, `nanoid` |
 | Reading or writing MongoDB | A function in `src/lib/db/<collection>.ts` | lint: `mongodb` only in `src/lib/db` |
+| Creating a database index | `ensureIndexes` in `src/lib/db/indexes.ts`: `getDb` runs it once per database per server instance, so every install has the same ones. Add the index there, not in the module that uses it | |
+| Saving an entry from an editor that loaded it earlier | Send `loadedUpdatedAt` (the `updatedAt` it loaded) with the PATCH; the API answers 409 when the stored one differs (`isStaleSave`, `src/lib/cms/stale-save.ts`), and the editor toasts `STALE_SAVE_MESSAGE` | |
 | A stored document as an app type | `withoutId<T>(doc)` from `@/lib/db/mongodb` | lint: no `_id` destructuring |
 | Media and users | Through `src/lib/cms/media.ts` and `users.ts`: they also handle files, renditions and password hashes. Everything else calls `src/lib/db` directly | |
 | Uploading images from disk | `scripts/ingest/push.ts` (the `/post` skill): every image gets the maker's confirmed tags, a title, alt and keywords from looking at it, and the run is logged in the folder's `_activity.md` | |
@@ -98,6 +100,7 @@ with `update`, never in the copy first.
 | A field with a fixed set of values | An `as const` list beside the type in `src/lib/cms/types.ts` (`GALLERY_LAYOUTS`); agent input is checked against it and rejected with the allowed values, never cast | |
 | Writing a stored thing (entry, category, media, settings, doc) | A new row goes through `withSchemaVersion` (`@/lib/cms/schema-version`); an edit never sets `schemaVersion` | |
 | Changing a stored shape | Raise `SCHEMA_VERSION` and add a step to `MIGRATIONS` (`src/lib/cms/schema-version.ts`) that leaves a thing already in the new shape as it is; an import runs `migrateStored` on everything it brings in | |
+| Reading or writing the brain (the GitHub repo Home's planner shows) | `src/lib/brain/github.ts` with the config from `getBrainConfig()`; the format and every line change in `src/lib/brain/milestones.ts`. Server only: the token never reaches the browser, and a write changes one line of a description | |
 | A test | `node:test` in a `*.test.ts` beside the code, run by `npm test` (part of verify); invented data only, never a database | |
 | Leaving a field out | `const { secret, ...rest } = obj` (lint allows the unused name) | |
 

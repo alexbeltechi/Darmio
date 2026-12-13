@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getEntry, updateEntry, deleteEntry } from "@/lib/db/entries";
+import { needsSiteRevalidation } from "@/lib/cms/site-revalidation";
 import { getCollection } from "@/lib/cms/schema";
 import { pageSlugError } from "@/lib/db/page-slugs";
 import { getActor } from "@/lib/agent/actor";
@@ -8,6 +9,8 @@ import { deletePageBelongings, pageDeletionPlan } from "@/lib/db/page-cascade";
 import { deletePlannedMedia, mediaDeletionPlan } from "@/lib/cms/entry-media-cascade";
 import { removeCustomPageOf } from "@/lib/cms/custom-page-files";
 import { logActivity } from "@/lib/db/activity";
+import { checkCarouselWrite } from "@/lib/cms/carousel-write";
+import { isStaleSave, STALE_SAVE_MESSAGE } from "@/lib/cms/stale-save";
 
 // GET /api/admin/collections/[collection]/entries/[slug] - Get single entry (any status)
 export async function GET(
@@ -39,6 +42,7 @@ export async function GET(
 // discards them, and an object merges into them when there are some (so a
 // setting saved straight to the live entry isn't undone by the next publish).
 // Without either it writes the live entry, as before.
+// `loadedUpdatedAt`: the entry's `updatedAt` the save was made from; a different stored one gets a 409.
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ collection: string; slug: string }> }
@@ -65,31 +69,47 @@ export async function PATCH(
       }
     }
 
+    const existing = await getEntry(collection, slug);
+    // A save made from a copy older than the stored one would overwrite another tab's change.
+    if (isStaleSave(body.loadedUpdatedAt, existing?.updatedAt)) {
+      return NextResponse.json({ error: STALE_SAVE_MESSAGE }, { status: 409 });
+    }
+
+    const carousel = await checkCarouselWrite(request, collection, body, existing);
+    if ("error" in carousel) {
+      return NextResponse.json({ error: carousel.error }, { status: carousel.status });
+    }
+
     const result = await updateEntry(collection, slug, {
       slug: body.slug,
       status: body.status,
-      data: body.data,
+      data: carousel.data,
       publishedAt: body.publishedAt,
       metadata: body.metadata,
       source: body.source,
+      siteVisibility: body.siteVisibility,
       stage: body.stage === true,
+      loadedUpdatedAt: typeof body.loadedUpdatedAt === "string" ? body.loadedUpdatedAt : undefined,
       pendingData:
         body.pendingData === null
           ? null
           : body.pendingData && typeof body.pendingData === "object" && !Array.isArray(body.pendingData)
-            ? (body.pendingData as Record<string, unknown>)
+            ? (carousel.pendingData as Record<string, unknown>)
             : undefined,
     });
 
     if (result.error) {
-      return NextResponse.json({ error: result.error }, { status: 400 });
+      return NextResponse.json({ error: result.error }, { status: result.conflict ? 409 : 400 });
     }
 
     // Revalidate public pages when the live version changed, or the post
     // came off the site (unpublished)
-    if (!body.stage && (result.entry?.status === "published" || body.status)) {
+    // A visibility change is live at once even when the rest is staged.
+    if (needsSiteRevalidation({ stage: body.stage === true, status: body.status, siteVisibility: body.siteVisibility, entryStatus: result.entry?.status })) {
       revalidatePath("/", "layout");
-      revalidatePath(collection === "pages" ? `/${result.entry?.slug || slug}` : `/post/${result.entry?.slug || slug}`, "page");
+      for (const path of new Set([slug, result.entry?.slug || slug])) {
+        revalidatePath(collection === "pages" ? `/${path}` : `/post/${path}`, "page");
+      }
     }
 
     const entry = result.entry;

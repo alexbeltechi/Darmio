@@ -63,3 +63,12 @@ describe("moveGroup", () => {
     assert.deepEqual(moveGroup(layout, "g2", "g1").groups.map((g) => g.id), ["g2", "g1"]);
   });
 });
+
+describe("a folded group", () => {
+  it("stays folded in the saved layout, so it is still folded after a reload", () => {
+    const saved = parsePlanner({ groups: [{ id: "g1", name: "Work", collapsed: true }, { id: "g2", name: "Life", collapsed: false }] });
+    assert.equal(saved.groups[0].collapsed, true);
+    assert.equal(saved.groups[1].collapsed, undefined);
+    assert.deepEqual(parsePlanner(JSON.parse(JSON.stringify(saved))), saved);
+  });
+});

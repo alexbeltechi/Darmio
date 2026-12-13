@@ -520,7 +520,7 @@ export function firstOfEachSlug<T extends { slug: string }>(lists: T[][], taken:
  * references (`external`), old slugs and unpublished edits stay out.
  */
 export function publicEntry<T extends Entry>(entry: T): Omit<T, "source" | "metadata" | "external" | "previousSlugs" | "pendingData"> {
-  const rest = { ...entry } as Record<string, unknown>;
+  const rest = { ...withoutPending(entry) } as Record<string, unknown>;
   for (const key of ["source", "metadata", "external", "previousSlugs", "pendingData"]) delete rest[key];
   return rest as Omit<T, "source" | "metadata" | "external" | "previousSlugs" | "pendingData">;
 }

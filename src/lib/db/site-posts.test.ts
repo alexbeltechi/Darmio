@@ -22,4 +22,15 @@ describe("an entry in public JSON", () => {
     assert.equal(out.slug, "x");
     assert.deepEqual(out.data, { title: "T" });
   });
+
+  it("drops a carousel's private review note and keeps the rest of its data", () => {
+    const entry = {
+      id: "2", slug: "c", collection: "posts", status: "published",
+      data: { kind: "carousel", review: "approved", caption: "hi", reviewNote: "too long, redo" },
+    } as unknown as Entry;
+    const out = publicEntry(entry);
+    assert.ok(!("reviewNote" in out.data));
+    assert.equal(out.data.caption, "hi");
+    assert.equal((entry.data as Record<string, unknown>).reviewNote, "too long, redo");
+  });
 });

@@ -92,6 +92,14 @@ test("a Carousel block shows a carousel on the site only while it's live and app
   assert.ok(showableCarousel({ ...live, status: "draft", data: { kind: "carousel", review: "draft" } }, true));
 });
 
+test("a Private carousel is not embedded on the site, but the owner's preview still shows it", () => {
+  const live = { status: "published", siteVisibility: "private", data: { kind: "carousel", review: "approved", slides: [] } };
+  assert.equal(showableCarousel(live, false), null);
+  assert.ok(showableCarousel(live, true));
+  assert.ok(showableCarousel({ ...live, siteVisibility: "public" }, false));
+  assert.ok(showableCarousel({ ...live, siteVisibility: "project" }, false));
+});
+
 test("what a publish would make live is gated: staged ready changes published are refused", () => {
   // publishEntry merges the staged changes into the live data, then updateEntry checks carouselMayGoLive on it.
   const live = { kind: "carousel", review: "approved" };

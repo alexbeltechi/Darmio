@@ -296,10 +296,11 @@ export function sentSlideMediaIds(sent: Record<string, unknown>[]): string[] {
  * a live, approved carousel (its live version); in the preview any carousel,
  * with its unpublished changes.
  */
-export function showableCarousel(entry: { status: string; data: object; pendingData?: object | null }, preview: boolean): Record<string, unknown> | null {
+export function showableCarousel(entry: { status: string; siteVisibility?: string; data: object; pendingData?: object | null }, preview: boolean): Record<string, unknown> | null {
   const data = (preview ? { ...entry.data, ...entry.pendingData } : entry.data) as Record<string, unknown>;
   if (!isCarousel(data)) return null;
-  if (!preview && (entry.status !== "published" || !carouselMayGoLive(data))) return null;
+  // A Private post is hidden from the site, and so is the carousel embedded from it.
+  if (!preview && (entry.status !== "published" || entry.siteVisibility === "private" || !carouselMayGoLive(data))) return null;
   return data;
 }
 

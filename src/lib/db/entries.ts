@@ -61,7 +61,7 @@ async function saveDoc(collection: string, slug: string, entry: Entry, loadedUpd
 const ENTRY_OWN_KEYS: Record<Exclude<keyof Entry, "data" | "pendingData">, true> = {
   id: true, schemaVersion: true, collection: true, slug: true, previousSlugs: true, status: true, visibility: true,
   createdAt: true, updatedAt: true, publishedAt: true, scheduledAt: true, authorId: true, contributors: true,
-  seo: true, source: true, metadata: true, external: true,
+  seo: true, source: true, metadata: true, external: true, siteVisibility: true,
 };
 const ENTRY_OWN_FIELDS = new Set<string>(Object.keys(ENTRY_OWN_KEYS));
 

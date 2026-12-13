@@ -9,7 +9,7 @@ import type { ProjectPlan } from "@/lib/cms/planner";
 import { MongoClient, Db, type Document } from "mongodb";
 import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
-import { PROJECT_HEADER, visibilityOf, type Visibility } from "@/lib/cms/projects";
+import { visibilityOf, type Visibility } from "@/lib/cms/projects";
 import { ensureIndexes } from "@/lib/db/indexes";
 import { verifyActor } from "@/lib/api/request-proof";
 

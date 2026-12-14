@@ -33,7 +33,7 @@ import { usePlanner } from "@/components/admin/home/use-planner";
 import { PriorityButton, StatusButton, STATUS_ICONS, VisibilityButton } from "@/components/admin/home/plan-controls";
 import { PlannerPanel, type PlannerFilter } from "@/components/admin/home/planner-panel";
 import { ReadyForYou } from "@/components/admin/home/ready-for-you";
-import { MilestoneChip, milestoneText } from "@/components/admin/home/milestone";
+import { MilestoneChip, milestoneText, readingNote } from "@/components/admin/home/milestone";
 import { brainHasResults, BrainMilestones } from "@/components/admin/home/brain-milestones";
 import { useBrain } from "@/components/admin/home/use-brain";
 import {
@@ -347,7 +347,7 @@ function HomeProjects() {
         thumbnailIcon={STATUS_ICONS[project.plan?.status ?? "planned"]}
         title={project.name}
         pill={project.slug === onSiteSlug ? <DsPill>Published</DsPill> : undefined}
-        meta={milestoneText(project.plan) || PLAN_STATUS_LABELS[project.plan?.status ?? "planned"]}
+        meta={[milestoneText(project.plan), readingNote(project.plan)].filter(Boolean).join(" · ") || PLAN_STATUS_LABELS[project.plan?.status ?? "planned"]}
         detail={project.lastChange ? `Last updated ${formatChangedAt(project.lastChange)}` : undefined}
         onOpen={() => openProject(project.slug, current)}
         actions={

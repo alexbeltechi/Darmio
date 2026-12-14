@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Minus, Pencil, Plus } from "lucide-react";
 import {
   cn,
@@ -18,8 +18,18 @@ import {
   DsField,
   DsInput,
   DsNumberInput,
+  DsSelect,
 } from "@beltechi/parabola";
-import { PLAN_MILESTONE_MAX, planProgress, type ProjectPlan } from "@/lib/cms/planner";
+import {
+  PLAN_MILESTONE_MAX,
+  PLAN_SOURCE_LABELS,
+  planCurrent,
+  planProgress,
+  planReading,
+  type PlanSource,
+  type ProjectPlan,
+} from "@/lib/cms/planner";
+import type { KitOption } from "@/lib/newsletter/types";
 
 const COUNT_MAX = 1_000_000_000;
 
@@ -45,7 +55,17 @@ export function MilestoneLine({ plan, className }: { plan: ProjectPlan | undefin
 
 /** A milestone in a line: its sentence, then where its number stands. */
 export function milestoneText(plan: ProjectPlan | undefined): string {
-  return [plan?.milestone, plan?.target ? `${plan.current ?? 0}/${plan.target}` : null].filter(Boolean).join(" · ");
+  return [plan?.milestone, plan?.target ? `${planCurrent(plan)}/${plan.target}` : null].filter(Boolean).join(" · ");
+}
+
+/** Where a read number came from and when: "from Kit · 14:05" (a day before the time when it isn't today). Null for a hand number. */
+export function readingNote(plan: ProjectPlan | undefined, now = new Date()): string | null {
+  const reading = planReading(plan);
+  if (!reading || !plan?.source) return null;
+  const at = new Date(reading.readAt);
+  const time = at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const day = at.toDateString() === now.toDateString() ? "" : `${at.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} `;
+  return `from ${PLAN_SOURCE_LABELS[plan.source.from]} · ${day}${time}`;
 }
 
 /**
@@ -65,6 +85,7 @@ export function MilestoneChip({
 }) {
   const [editing, setEditing] = useState(false);
   const text = milestoneText(plan);
+  const note = readingNote(plan);
   const target = plan?.target ?? 0;
   const current = plan?.current ?? 0;
   const step = (by: number) => onPlan({ ...plan, current: Math.min(target, Math.max(0, current + by)) });
@@ -80,6 +101,7 @@ export function MilestoneChip({
     >
       <MilestoneLine plan={plan} />
       <span className="min-w-0 truncate">{text || "Add a milestone"}</span>
+      {note && <span className="shrink-0 text-small text-ds-fg-subtle">{note}</span>}
       {plan?.date && <span className="shrink-0 text-ds-fg-subtle">{shortDay(plan.date)}</span>}
     </DsButton>
   );
@@ -91,7 +113,9 @@ export function MilestoneChip({
           <DsDropdownTrigger asChild>{chip}</DsDropdownTrigger>
           <DsDropdownContent align="start" onClick={(e) => e.stopPropagation()}>
             <DsDropdownLabel>{text}</DsDropdownLabel>
-            {target > 0 && (
+            {note && <DsDropdownLabel className="pt-0 text-ds-fg-subtle">{note}</DsDropdownLabel>}
+            {/* A number read from a source isn't moved by hand. */}
+            {target > 0 && !note && (
               <>
                 {/* Moving the number keeps the tray open: three steps are three clicks. */}
                 <DsDropdownItem iconLeft={Plus} disabled={current >= target} onSelect={(e) => (e.preventDefault(), step(1))}>
@@ -134,8 +158,10 @@ function MilestoneDialog({
     current: plan?.current ?? 0,
     target: plan?.target ?? 0,
     date: plan?.date ?? "",
+    source: plan?.source ?? null,
   });
   const [saving, setSaving] = useState(false);
+  const tags = useKitTags();
 
   async function save() {
     if (saving) return;
@@ -146,6 +172,7 @@ function MilestoneDialog({
       current: draft.target ? draft.current : undefined,
       target: draft.target || undefined,
       date: draft.date || undefined,
+      source: draft.source ?? undefined,
     });
     setSaving(false);
     onClose();
@@ -170,7 +197,14 @@ function MilestoneDialog({
             autoFocus
           />
         </DsField>
-        <DsField label="So far">
+        <DsField label="Number from" description={draft.source ? "Read when Home opens; the number below shows when it can't be." : undefined}>
+          <DsSelect
+            options={sourceOptions(tags, draft.source)}
+            value={sourceValue(draft.source)}
+            onValueChange={(value) => setDraft({ ...draft, source: toSource(value, tags, draft.source) })}
+          />
+        </DsField>
+        <DsField label={draft.source ? "So far, by hand" : "So far"}>
           <DsNumberInput value={draft.current} onValueChange={(current) => setDraft({ ...draft, current })} max={COUNT_MAX} />
         </DsField>
         <DsField label="Target">
@@ -194,4 +228,43 @@ function MilestoneDialog({
       </form>
     </DsDialog>
   );
+}
+
+const BY_HAND = "hand";
+const KIT_ALL = "kit";
+
+/** The account's Kit tags, to count one; empty when Kit isn't connected or can't be read. */
+function useKitTags(): KitOption[] {
+  const [tags, setTags] = useState<KitOption[]>([]);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/admin/integrations/kit/options")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => live && setTags(json?.data?.tags ?? []))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return tags;
+}
+
+const sourceValue = (source: PlanSource | null) => (!source ? BY_HAND : source.tag ? `kit:${source.tag.id}` : KIT_ALL);
+
+function sourceOptions(tags: KitOption[], source: PlanSource | null) {
+  // The chosen tag stays listed while the tags load, or when Kit can't be read.
+  const listed = source?.tag && !tags.some((t) => t.id === source.tag?.id) ? [source.tag, ...tags] : tags;
+  return [
+    { value: BY_HAND, label: "Typed by hand" },
+    { value: KIT_ALL, label: "Kit: all subscribers" },
+    ...listed.map((tag) => ({ value: `kit:${tag.id}`, label: `Kit: tagged ${tag.name}` })),
+  ];
+}
+
+function toSource(value: string, tags: KitOption[], was: PlanSource | null): PlanSource | null {
+  if (value === BY_HAND) return null;
+  if (value === KIT_ALL) return { from: "kit" };
+  const id = Number(value.slice("kit:".length));
+  const tag = tags.find((t) => t.id === id) ?? (was?.tag?.id === id ? was.tag : undefined);
+  return tag ? { from: "kit", tag: { id: tag.id, name: tag.name } } : { from: "kit" };
 }

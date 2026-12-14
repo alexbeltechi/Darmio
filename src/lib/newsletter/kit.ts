@@ -98,3 +98,16 @@ export async function kitSubscribe(
     });
   }
 }
+
+/**
+ * How many people are on the list: every active subscriber, or those with
+ * one tag. Read only; one page of one, asking Kit for the total.
+ */
+export async function kitSubscriberCount(apiKey: string, tagId?: number): Promise<number> {
+  const query = new URLSearchParams({ per_page: "1", include_total_count: "true" });
+  const path = tagId === undefined ? "/subscribers" : `/tags/${tagId}/subscribers`;
+  const json: { pagination?: { total_count?: unknown } } = await (await kitFetch(apiKey, `${path}?${query}`, "Counting Kit subscribers")).json();
+  const total = json.pagination?.total_count;
+  if (typeof total !== "number" || !Number.isFinite(total) || total < 0) throw new Error("Kit didn't say how many subscribers there are");
+  return total;
+}

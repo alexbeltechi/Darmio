@@ -26,6 +26,52 @@ export const PLAN_PRIORITY_LABELS: Record<PlanPriority, string> = {
 
 export const PLAN_MILESTONE_MAX = 120;
 
+/**
+ * Where a milestone's number can come from instead of a hand. One so far:
+ * the Kit subscriber count, the whole list or the people with one tag.
+ */
+export const PLAN_SOURCES = ["kit"] as const;
+export type PlanSourceKind = (typeof PLAN_SOURCES)[number];
+export const PLAN_SOURCE_LABELS: Record<PlanSourceKind, string> = { kit: "Kit" };
+export type PlanSource = { from: PlanSourceKind; tag?: { id: number; name: string } };
+
+/** The number last read from a plan's source, and when. Written by the server, never sent by the admin. */
+export type PlanReading = {
+  value: number;
+  readAt: string;
+  /** The source it was read from (`sourceKey`). */
+  key: string;
+  /** Which connection read it (the project's own Kit key), so another connection's number is never reused. */
+  connection?: string;
+};
+
+/** Which reading a source gives: a reading taken for another source (the tag changed) doesn't count. */
+export function sourceKey(source: PlanSource): string {
+  return source.tag ? `${source.from}:tag:${source.tag.id}` : source.from;
+}
+
+/** The reading that stands for this plan's number, or null when the hand number does. */
+export function planReading(plan: ProjectPlan | undefined): PlanReading | null {
+  if (!plan?.source || !plan.reading || plan.reading.key !== sourceKey(plan.source)) return null;
+  return plan.reading;
+}
+
+/** Where the milestone's number stands: read from its source when there's a reading, else typed by hand. */
+export function planCurrent(plan: ProjectPlan | undefined): number {
+  return planReading(plan)?.value ?? plan?.current ?? 0;
+}
+
+function parseSource(value: unknown): PlanSource {
+  const input = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+  const from = oneOf(input.from, PLAN_SOURCES, "number source");
+  if (input.tag === undefined || input.tag === null) return { from };
+  const tag = input.tag as Record<string, unknown>;
+  if (typeof tag !== "object" || !Number.isInteger(tag.id) || typeof tag.name !== "string" || !tag.name.trim()) {
+    throw new Error("A source's tag is { id, name }");
+  }
+  return { from, tag: { id: tag.id as number, name: tag.name.trim() } };
+}
+
 /** A project's plan. Every part is optional: a project with none is only a name. */
 export type ProjectPlan = {
   status?: PlanStatus;
@@ -34,9 +80,13 @@ export type ProjectPlan = {
   date?: string;
   /** The milestone as a sentence: "10 paid seats". */
   milestone?: string;
-  /** Where the milestone's number stands, typed by hand or by an agent. */
+  /** Where the milestone's number stands, typed by hand or by an agent. With a source, the fallback. */
   current?: number;
   target?: number;
+  /** Where the number is read from instead, when it isn't typed. */
+  source?: PlanSource;
+  /** The source's last reading (server only; a saved plan drops it, and the next open reads again). */
+  reading?: PlanReading;
   /** When the plan last changed (ISO). */
   updatedAt?: string;
 };
@@ -77,13 +127,14 @@ export function parsePlan(value: unknown): ProjectPlan {
   }
   if (given("current")) plan.current = count(input.current, "current number");
   if (given("target")) plan.target = count(input.target, "target");
+  if (given("source")) plan.source = parseSource(input.source);
   return plan;
 }
 
 /** How far a plan's milestone is, when it has a target to count against. */
 export function planProgress(plan: ProjectPlan | undefined): { value: number; max: number } | null {
   if (!plan?.target) return null;
-  return { value: Math.min(plan.current ?? 0, plan.target), max: plan.target };
+  return { value: Math.min(planCurrent(plan), plan.target), max: plan.target };
 }
 
 export const PLANNER_VIEWS = ["cards", "list"] as const;

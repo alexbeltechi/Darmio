@@ -1,14 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleDatabaseError, isDatabaseError } from "@/lib/api/error-handler";
-import { getCurrentProject, hubProjects } from "@/lib/db/mongodb";
-import { createProject, ensureFirstProject, lastChangeOf, toSummary } from "@/lib/db/projects";
+import { getCurrentProject, hubProjects, type ProjectRow } from "@/lib/db/mongodb";
+import { getKitKeyIn, markKitRejected } from "@/lib/db/integrations";
+import { createProject, ensureFirstProject, lastChangeOf, savePlanReading, toSummary } from "@/lib/db/projects";
+import { KitAuthError, kitSubscriberCount } from "@/lib/newsletter/kit";
+import { projectKitKey, withReadings, type SourceReader } from "@/lib/planner/sources";
 
-/** Every project, when each last changed, and the one this request is in. */
+/** What milestone numbers are read with: each project's own Kit key, read only. */
+function readerFor(projects: ProjectRow[]): SourceReader {
+  const dbOf = (slug: string) => projects.find((p) => p.slug === slug)?.dbName;
+  return {
+    kitKey: (slug) => projectKitKey(projects, slug, getKitKeyIn),
+    kitCount: kitSubscriberCount,
+    save: savePlanReading,
+    failed: async (slug, error) => {
+      const dbName = dbOf(slug);
+      if (dbName && error instanceof KitAuthError) await markKitRejected(error.message, dbName);
+    },
+  };
+}
+
+/** Every project, when each last changed, and the one this request is in. Milestones with a source get their number read here (cached). */
 export async function GET() {
   try {
     const [projects, current] = await Promise.all([hubProjects({ fresh: true }), getCurrentProject()]);
     const summaries = await Promise.all(
-      projects.map(async (row) => ({ ...toSummary(row), lastChange: await lastChangeOf(row) }))
+      (await withReadings(projects, readerFor(projects))).map(async (row) => ({ ...toSummary(row), lastChange: await lastChangeOf(row) }))
     );
     return NextResponse.json({ data: { projects: summaries, current: current?.slug ?? null } });
   } catch (error) {

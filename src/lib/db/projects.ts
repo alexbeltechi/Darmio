@@ -10,7 +10,7 @@ import type { Document } from "mongodb";
 import { Collections, forgetProjects, getHubDb, getMongoClient, hubProjects, withoutId, type ProjectRow } from "@/lib/db/mongodb";
 import { SETTINGS_KEY } from "@/lib/db/settings";
 import { parseBrain, parseProjectName, parseVisibility, PROJECTS_MAX, visibilityOf, type ProjectSummary, type Visibility } from "@/lib/cms/projects";
-import { parsePlan } from "@/lib/cms/planner";
+import { parsePlan, planReading, type PlanReading } from "@/lib/cms/planner";
 import { slugify } from "@/lib/slug";
 import { SCHEMA_VERSION } from "@/lib/cms/schema-version";
 
@@ -139,7 +139,13 @@ export async function updateProject(slug: string, updates: { name?: unknown; bra
     if (brain) set.brain = brain;
     else unset.brain = "";
   }
-  if (updates.plan !== undefined) set.plan = { ...parsePlan(updates.plan), updatedAt: new Date().toISOString() };
+  if (updates.plan !== undefined) {
+    const plan = parsePlan(updates.plan);
+    // The last reading stays while the source does, so a saved plan still shows its number.
+    const was = plan.source ? (await hubProjects({ fresh: true })).find((p) => p.slug === slug)?.plan : undefined;
+    const reading = planReading(was && plan.source ? { ...was, source: plan.source } : undefined);
+    set.plan = { ...plan, ...(reading ? { reading } : {}), updatedAt: new Date().toISOString() };
+  }
   const hub = await getHubDb();
   if (Object.keys(set).length === 0 && Object.keys(unset).length === 0) {
     const row = (await hubProjects({ fresh: true })).find((p) => p.slug === slug);
@@ -161,6 +167,15 @@ export async function updateProject(slug: string, updates: { name?: unknown; bra
       .updateOne({ key: SETTINGS_KEY }, { $set: { siteName: set.name, updatedAt: new Date().toISOString() } });
   }
   return row;
+}
+
+/** Keep (or drop, with null) the number last read from a project's milestone source. Leaves the plan's `updatedAt` alone: nobody changed it. */
+export async function savePlanReading(slug: string, reading: PlanReading | null): Promise<void> {
+  const hub = await getHubDb();
+  await hub
+    .collection(Collections.PROJECTS)
+    .updateOne({ slug, plan: { $exists: true } }, reading ? { $set: { "plan.reading": reading } } : { $unset: { "plan.reading": "" } });
+  forgetProjects();
 }
 
 /** The project a delete would remove. Any project can go, the first (the one the site shows) too. */

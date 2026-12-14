@@ -5,7 +5,7 @@
  * `ConnectionStatus` and `KitStatus`.
  */
 
-import { getDb, getHubDb, Collections } from "@/lib/db/mongodb";
+import { getDb, getHubDb, getMongoClient, Collections } from "@/lib/db/mongodb";
 import { decrypt, encrypt } from "@/lib/integrations/crypto";
 import { AuthError, getCredentials, providers, type Account, type TokenSet } from "@/lib/integrations/providers";
 import { PLATFORMS, type ConnectionStatus, type Platform } from "@/lib/integrations/types";
@@ -178,8 +178,9 @@ interface KitDoc {
   error?: string | null;
 }
 
-async function kitCollection() {
-  const db = await getDb();
+/** Kit's row in the current project's database, or in a named project's (`dbName`). */
+async function kitCollection(dbName?: string) {
+  const db = dbName ? (await getMongoClient()).db(dbName) : await getDb();
   return db.collection<KitDoc>(Collections.INTEGRATIONS);
 }
 
@@ -237,9 +238,10 @@ export async function saveKitChoice(choice: { form?: KitOption | null; tag?: Kit
   return toKitStatus(result);
 }
 
-export async function markKitRejected(error: string): Promise<void> {
+/** Mark the current project's Kit key rejected, or a named project's (`dbName`). */
+export async function markKitRejected(error: string, dbName?: string): Promise<void> {
   const now = new Date().toISOString();
-  await (await kitCollection()).updateOne({ provider: "kit" }, { $set: { invalidAt: now, checkedAt: now, error } });
+  await (await kitCollection(dbName)).updateOne({ provider: "kit" }, { $set: { invalidAt: now, checkedAt: now, error } });
 }
 
 export async function deleteKit(): Promise<void> {
@@ -258,6 +260,22 @@ export async function getKitConfig(): Promise<{ apiKey: string; form: KitOption 
     return { apiKey: decrypt(doc.apiKey), form: doc.form, tag: doc.tag };
   } catch {
     await markKitRejected("Stored key can't be read; paste it again");
+    return null;
+  }
+}
+
+/**
+ * A given project's Kit key, for reading its counts on Home whichever project
+ * is open, with what names that connection (the project and when its key was
+ * pasted), so a reading is never taken for one connection and kept for another.
+ */
+export async function getKitKeyIn(dbName: string): Promise<{ apiKey: string; connection: string } | null> {
+  const doc = await (await kitCollection(dbName)).findOne({ provider: "kit" }, { projection: { _id: 0 } });
+  if (!doc || doc.invalidAt) return null;
+  try {
+    return { apiKey: decrypt(doc.apiKey), connection: `${dbName}@${doc.connectedAt}` };
+  } catch {
+    await markKitRejected("Stored key can't be read; paste it again", dbName);
     return null;
   }
 }

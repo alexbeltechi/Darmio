@@ -8,6 +8,7 @@ import { READING_TTL_MS, withReadings, type SourceReader } from "./sources";
 const realFetch = globalThis.fetch;
 const NOW = new Date("2026-12-14T09:30:00.000Z");
 const FAKE_KEY = "kit_test_not_a_real_key";
+const CONNECTION = "darmio-home@2026-12-01T00:00:00.000Z";
 const list: ProjectPlan = { milestone: "100 on the list", current: 12, target: 100, source: { from: "kit" } };
 
 /** Kit answering with a total, as its v4 list endpoints do with include_total_count. */
@@ -22,7 +23,7 @@ function reader(overrides: Partial<SourceReader> = {}): SourceReader & { saved: 
   const saved: [string, PlanReading | null][] = [];
   return {
     saved,
-    kitKey: async () => FAKE_KEY,
+    kitKey: async () => ({ apiKey: FAKE_KEY, connection: CONNECTION }),
     kitCount: kitSubscriberCount,
     save: async (slug, reading) => void saved.push([slug, reading]),
     now: () => NOW,
@@ -43,7 +44,7 @@ describe("a milestone's number from Kit", () => {
     assert.equal(planCurrent(project.plan), 47);
     assert.deepEqual(planProgress(project.plan), { value: 47, max: 100 });
     assert.equal(project.plan?.reading?.readAt, NOW.toISOString());
-    assert.deepEqual(r.saved, [["home", { value: 47, readAt: NOW.toISOString(), key: "kit" }]]);
+    assert.deepEqual(r.saved, [["home", { value: 47, readAt: NOW.toISOString(), key: "kit", connection: CONNECTION }]]);
     assert.equal(seen.length, 1);
     assert.match(seen[0], /^GET https:\/\/api\.kit\.com\/v4\/subscribers\?.*include_total_count=true/);
   });
@@ -68,7 +69,7 @@ describe("a milestone's number from Kit", () => {
     globalThis.fetch = (async () => new Response("down", { status: 500 })) as typeof fetch;
     const failures: unknown[] = [];
     const stale = { ...list, reading: { value: 30, readAt: "2026-12-13T09:00:00.000Z", key: "kit" } };
-    const r = reader({ failed: async (error) => void failures.push(error) });
+    const r = reader({ failed: async (_slug, error) => void failures.push(error) });
     const original = console.error;
     console.error = () => {};
     try {
@@ -82,7 +83,7 @@ describe("a milestone's number from Kit", () => {
   });
 
   it("keeps a fresh reading without asking Kit, and reads an old one again", async () => {
-    const fresh = { ...list, reading: { value: 30, readAt: new Date(NOW.getTime() - 60_000).toISOString(), key: "kit" } };
+    const fresh = { ...list, reading: { value: 30, readAt: new Date(NOW.getTime() - 60_000).toISOString(), key: "kit", connection: CONNECTION } };
     globalThis.fetch = (async () => assert.fail("a fresh reading isn't read again")) as typeof fetch;
     const [kept] = await withReadings([{ slug: "home", plan: fresh }], reader());
     assert.equal(planCurrent(kept.plan), 30);
@@ -102,6 +103,40 @@ describe("a milestone's number from Kit", () => {
     );
     assert.equal(seen.length, 1);
     assert.deepEqual(projects.map((p) => planCurrent(p.plan)), [5, 5, 1]);
+  });
+
+  it("shows the hand number at once when Kit is disconnected, even with a fresh reading", async () => {
+    globalThis.fetch = (async () => assert.fail("Kit shouldn't be called without a key")) as typeof fetch;
+    const fresh = { ...list, reading: { value: 47, readAt: new Date(NOW.getTime() - 60_000).toISOString(), key: "kit", connection: CONNECTION } };
+    const r = reader({ kitKey: async () => null });
+    const [project] = await withReadings([{ slug: "home", plan: fresh }], r);
+    assert.equal(planCurrent(project.plan), 12);
+    assert.deepEqual(r.saved, [["home", null]]);
+  });
+
+  it("counts each project with its own Kit key, never another's", async () => {
+    const asked: string[] = [];
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      const key = new Headers(init?.headers).get("X-Kit-Api-Key") ?? "";
+      asked.push(key);
+      const total = key === "kit_test_key_a" ? 47 : 3;
+      return new Response(JSON.stringify({ subscribers: [], pagination: { total_count: total } }), { status: 200 });
+    }) as typeof fetch;
+    const keys: Record<string, { apiKey: string; connection: string }> = {
+      a: { apiKey: "kit_test_key_a", connection: "darmio-a@1" },
+      b: { apiKey: "kit_test_key_b", connection: "darmio-b@1" },
+    };
+    // b holds a fresh reading taken with a's connection: it isn't reused.
+    const borrowed = { ...list, reading: { value: 47, readAt: NOW.toISOString(), key: "kit", connection: "darmio-a@1" } };
+    const r = reader({ kitKey: async (slug) => keys[slug] ?? null });
+    const [a, b] = await withReadings([{ slug: "a", plan: list }, { slug: "b", plan: borrowed }], r);
+    assert.equal(planCurrent(a.plan), 47);
+    assert.equal(planCurrent(b.plan), 3);
+    assert.deepEqual(asked.sort(), ["kit_test_key_a", "kit_test_key_b"]);
+    assert.deepEqual(
+      r.saved.map(([slug, reading]) => [slug, reading?.value, reading?.connection]).sort(),
+      [["a", 47, "darmio-a@1"], ["b", 3, "darmio-b@1"]]
+    );
   });
 
   it("doesn't count a reading taken for another source", () => {

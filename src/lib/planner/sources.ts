@@ -7,35 +7,29 @@
  * where it keeps readings come in, so it runs without a database in tests.
  */
 
-import { planReading, sourceKey, type PlanReading, type PlanSource, type ProjectPlan } from "@/lib/cms/planner";
+import { planReading, sourceKey, type PlanReading, type ProjectPlan } from "@/lib/cms/planner";
 
 /** How long a reading stands before the next open reads again. */
 export const READING_TTL_MS = 15 * 60 * 1000;
 
 export type SourceReader = {
-  /** Kit's key, or null when Kit isn't connected. */
-  kitKey: () => Promise<string | null>;
+  /** The Kit key of the project being counted, with what names that connection; null when it has no Kit connected. */
+  kitKey: (slug: string) => Promise<{ apiKey: string; connection: string } | null>;
   kitCount: (apiKey: string, tagId?: number) => Promise<number>;
   /** Keeps a project's reading (null: drops it). */
   save: (slug: string, reading: PlanReading | null) => Promise<void>;
-  /** Told when a source refused, to mark it (Kit's key rejected). */
-  failed?: (error: unknown) => Promise<void>;
+  /** Told when a project's source refused, to mark it (its Kit key rejected). */
+  failed?: (slug: string, error: unknown) => Promise<void>;
   now?: () => Date;
 };
 
-async function readSource(source: PlanSource, reader: SourceReader): Promise<number | null> {
-  if (source.from === "kit") {
-    const key = await reader.kitKey();
-    if (!key) return null;
-    return reader.kitCount(key, source.tag?.id);
-  }
-  return null;
-}
-
 /**
- * The projects with every sourced milestone's reading brought up to date:
- * a fresh one kept, an old or missing one read again (one read per source,
- * however many projects share it), a failed one dropped.
+ * The projects with every sourced milestone's reading brought up to date.
+ * Each project is counted with its own connection, checked on every open: a
+ * project whose Kit is gone shows its hand number at once. A fresh reading
+ * from the same connection is kept; an old, missing or other connection's one
+ * is read again (once per connection and source, however many projects share
+ * it); a failed one is dropped.
  */
 export async function withReadings<T extends { slug: string; plan?: ProjectPlan }>(projects: T[], reader: SourceReader): Promise<T[]> {
   const now = (reader.now ?? (() => new Date()))();
@@ -44,22 +38,37 @@ export async function withReadings<T extends { slug: string; plan?: ProjectPlan 
     projects.map(async (project) => {
       const plan = project.plan;
       if (!plan?.source) return project;
+      const source = plan.source;
+      const key = sourceKey(source);
+      const connected = await reader.kitKey(project.slug).catch((error) => {
+        console.error(`Couldn't read the ${source.from} connection of "${project.slug}":`, error);
+        return null;
+      });
       const standing = planReading(plan);
-      if (standing && now.getTime() - Date.parse(standing.readAt) < READING_TTL_MS) return project;
-      const key = sourceKey(plan.source);
-      if (!reads.has(key)) {
-        const source = plan.source;
-        reads.set(
-          key,
-          readSource(source, reader).catch(async (error) => {
-            await reader.failed?.(error).catch(() => {});
-            console.error(`Couldn't read the milestone number from ${source.from}:`, error);
-            return null;
-          })
-        );
+      if (
+        connected &&
+        standing &&
+        standing.connection === connected.connection &&
+        now.getTime() - Date.parse(standing.readAt) < READING_TTL_MS
+      ) {
+        return project;
       }
-      const value = (await reads.get(key)) ?? null;
-      const reading = value === null ? null : { value, readAt: now.toISOString(), key };
+      let value: number | null = null;
+      if (connected) {
+        const readKey = `${connected.connection}|${key}`;
+        if (!reads.has(readKey)) {
+          reads.set(
+            readKey,
+            reader.kitCount(connected.apiKey, source.tag?.id).catch(async (error) => {
+              await reader.failed?.(project.slug, error).catch(() => {});
+              console.error(`Couldn't read the milestone number from ${source.from}:`, error);
+              return null;
+            })
+          );
+        }
+        value = (await reads.get(readKey)) ?? null;
+      }
+      const reading = connected && value !== null ? { value, readAt: now.toISOString(), key, connection: connected.connection } : null;
       // Keeping it is a nicety: Home still shows this open's number if the write fails.
       if (reading || plan.reading) await reader.save(project.slug, reading).catch(() => {});
       const { reading: _old, ...rest } = plan;

@@ -36,7 +36,14 @@ export const PLAN_SOURCE_LABELS: Record<PlanSourceKind, string> = { kit: "Kit" }
 export type PlanSource = { from: PlanSourceKind; tag?: { id: number; name: string } };
 
 /** The number last read from a plan's source, and when. Written by the server, never sent by the admin. */
-export type PlanReading = { value: number; readAt: string; key: string };
+export type PlanReading = {
+  value: number;
+  readAt: string;
+  /** The source it was read from (`sourceKey`). */
+  key: string;
+  /** Which connection read it (the project's own Kit key), so another connection's number is never reused. */
+  connection?: string;
+};
 
 /** Which reading a source gives: a reading taken for another source (the tag changed) doesn't count. */
 export function sourceKey(source: PlanSource): string {

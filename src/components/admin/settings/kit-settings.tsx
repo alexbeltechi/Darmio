@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, Mail } from "lucide-react";
 import { DS_FIELDS_CLASS, DsButton, DsConfirmDialog, DsField, DsInput, DsPill, DsSelect, dsToast } from "@beltechi/parabola";
 import { KIT_DEVELOPER_URL, KIT_URL, type KitOption, type KitStatus } from "@/lib/newsletter/types";
+import { KitEmailTemplate } from "./kit-email-template";
 import { AiInstructions } from "./settings-section";
 
 const STATE_PILL: Record<KitStatus["state"], { label: string; variant: "dark" | "light" | "highlight" }> = {
@@ -23,7 +24,8 @@ async function readJson(res: Response) {
 /**
  * Settings → Integrations → Kit (anchored `#kit`): the newsletter list behind
  * `POST /api/subscribe`. Paste the v4 API key, pick the form people join and
- * the tag that marks this site, send yourself a test.
+ * the tag that marks this site, send yourself a test, copy an email template
+ * in the site's look.
  */
 export function KitSection() {
   const [status, setStatus] = useState<KitStatus | null>(null);
@@ -235,6 +237,8 @@ export function KitSection() {
           </DsButton>
         </div>
       )}
+
+      <KitEmailTemplate />
 
       <AiInstructions
         prompts={[{ prompt: "Connect Kit to <site> for newsletter sign-ups: walk me through making the API key, then pick the form and the tag." }]}

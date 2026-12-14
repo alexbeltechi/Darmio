@@ -4,16 +4,13 @@ import { getCurrentProject, hubProjects, type ProjectRow } from "@/lib/db/mongod
 import { getKitKeyIn, markKitRejected } from "@/lib/db/integrations";
 import { createProject, ensureFirstProject, lastChangeOf, savePlanReading, toSummary } from "@/lib/db/projects";
 import { KitAuthError, kitSubscriberCount } from "@/lib/newsletter/kit";
-import { withReadings, type SourceReader } from "@/lib/planner/sources";
+import { projectKitKey, withReadings, type SourceReader } from "@/lib/planner/sources";
 
 /** What milestone numbers are read with: each project's own Kit key, read only. */
 function readerFor(projects: ProjectRow[]): SourceReader {
   const dbOf = (slug: string) => projects.find((p) => p.slug === slug)?.dbName;
   return {
-    kitKey: async (slug) => {
-      const dbName = dbOf(slug);
-      return dbName ? getKitKeyIn(dbName) : null;
-    },
+    kitKey: (slug) => projectKitKey(projects, slug, getKitKeyIn),
     kitCount: kitSubscriberCount,
     save: savePlanReading,
     failed: async (slug, error) => {

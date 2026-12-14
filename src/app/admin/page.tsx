@@ -323,7 +323,7 @@ function HomeProjects() {
         {project.slug === onSiteSlug && host && <p className="w-full truncate text-small text-ds-fg-subtle">{host}</p>}
       </div>
       <div className="flex min-w-0 flex-col gap-ds-16">
-        <MilestoneChip plan={project.plan} onPlan={(plan) => savePlan(project.slug, plan)} />
+        <MilestoneChip project={project.slug} plan={project.plan} onPlan={(plan) => savePlan(project.slug, plan)} />
         {/* Status and priority, the date it last changed, and the ⋮, which is pulled into the corner. */}
         <div className="-mb-2 -ml-1 flex min-w-0 items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-ds-4">

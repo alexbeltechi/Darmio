@@ -9,12 +9,28 @@
 
 import { planReading, sourceKey, type PlanReading, type ProjectPlan } from "@/lib/cms/planner";
 
+export type KitConnection = { apiKey: string; connection: string };
+
+/**
+ * A project's own Kit connection, found by its slug, whichever project is
+ * open in the admin: what counts its milestone and lists the tags to count.
+ * Null for a project that isn't there or has no Kit.
+ */
+export async function projectKitKey(
+  projects: { slug: string; dbName: string }[],
+  slug: string,
+  keyIn: (dbName: string) => Promise<KitConnection | null>
+): Promise<KitConnection | null> {
+  const dbName = projects.find((p) => p.slug === slug)?.dbName;
+  return dbName ? keyIn(dbName) : null;
+}
+
 /** How long a reading stands before the next open reads again. */
 export const READING_TTL_MS = 15 * 60 * 1000;
 
 export type SourceReader = {
   /** The Kit key of the project being counted, with what names that connection; null when it has no Kit connected. */
-  kitKey: (slug: string) => Promise<{ apiKey: string; connection: string } | null>;
+  kitKey: (slug: string) => Promise<KitConnection | null>;
   kitCount: (apiKey: string, tagId?: number) => Promise<number>;
   /** Keeps a project's reading (null: drops it). */
   save: (slug: string, reading: PlanReading | null) => Promise<void>;

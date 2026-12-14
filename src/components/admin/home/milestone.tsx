@@ -75,10 +75,13 @@ export function readingNote(plan: ProjectPlan | undefined, now = new Date()): st
  * reached, or edit it. With none, the chip adds one.
  */
 export function MilestoneChip({
+  project,
   plan,
   onPlan,
   className,
 }: {
+  /** The project's slug: its own Kit lists the tags a milestone can count. */
+  project: string;
   plan: ProjectPlan | undefined;
   onPlan: (plan: ProjectPlan) => Promise<void>;
   className?: string;
@@ -138,17 +141,19 @@ export function MilestoneChip({
       ) : (
         chip
       )}
-      {editing && <MilestoneDialog plan={plan} onClose={() => setEditing(false)} onSave={onPlan} />}
+      {editing && <MilestoneDialog project={project} plan={plan} onClose={() => setEditing(false)} onSave={onPlan} />}
     </>
   );
 }
 
 /** The milestone's sentence, where it stands, its target and its date, typed by hand. Saving sends the whole plan back. */
 function MilestoneDialog({
+  project,
   plan,
   onClose,
   onSave,
 }: {
+  project: string;
   plan: ProjectPlan | undefined;
   onClose: () => void;
   onSave: (plan: ProjectPlan) => Promise<void>;
@@ -161,7 +166,7 @@ function MilestoneDialog({
     source: plan?.source ?? null,
   });
   const [saving, setSaving] = useState(false);
-  const tags = useKitTags();
+  const tags = useKitTags(project);
 
   async function save() {
     if (saving) return;
@@ -233,19 +238,19 @@ function MilestoneDialog({
 const BY_HAND = "hand";
 const KIT_ALL = "kit";
 
-/** The account's Kit tags, to count one; empty when Kit isn't connected or can't be read. */
-function useKitTags(): KitOption[] {
+/** The project's own Kit tags, to count one (not the open project's); empty when its Kit isn't connected or can't be read. */
+function useKitTags(project: string): KitOption[] {
   const [tags, setTags] = useState<KitOption[]>([]);
   useEffect(() => {
     let live = true;
-    fetch("/api/admin/integrations/kit/options")
+    fetch(`/api/admin/projects/${encodeURIComponent(project)}/kit-tags`)
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => live && setTags(json?.data?.tags ?? []))
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, []);
+  }, [project]);
   return tags;
 }
 

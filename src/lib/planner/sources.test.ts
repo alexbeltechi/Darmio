@@ -3,7 +3,7 @@ import { afterEach, describe, it } from "node:test";
 
 import { parsePlan, planCurrent, planProgress, type PlanReading, type ProjectPlan } from "@/lib/cms/planner";
 import { kitSubscriberCount } from "@/lib/newsletter/kit";
-import { READING_TTL_MS, withReadings, type SourceReader } from "./sources";
+import { projectKitKey, READING_TTL_MS, withReadings, type SourceReader } from "./sources";
 
 const realFetch = globalThis.fetch;
 const NOW = new Date("2026-12-14T09:30:00.000Z");
@@ -154,5 +154,22 @@ describe("parsePlan's source", () => {
   });
   it("refuses a source it doesn't know", () => {
     assert.throws(() => parsePlan({ source: { from: "stripe" } }), /kit/);
+  });
+});
+
+describe("projectKitKey", () => {
+  const projects = [
+    { slug: "a", dbName: "darmio" },
+    { slug: "b", dbName: "darmio-b" },
+  ];
+  const keyIn = async (dbName: string) => (dbName === "darmio-none" ? null : { apiKey: `kit_test_key_${dbName}`, connection: `${dbName}@1` });
+
+  it("finds the edited project's own Kit, not the open one's", async () => {
+    assert.deepEqual(await projectKitKey(projects, "b", keyIn), { apiKey: "kit_test_key_darmio-b", connection: "darmio-b@1" });
+    assert.deepEqual(await projectKitKey(projects, "a", keyIn), { apiKey: "kit_test_key_darmio", connection: "darmio@1" });
+  });
+  it("has none for a project that isn't there or has no Kit", async () => {
+    assert.equal(await projectKitKey(projects, "gone", keyIn), null);
+    assert.equal(await projectKitKey([{ slug: "c", dbName: "darmio-none" }], "c", keyIn), null);
   });
 });

@@ -147,7 +147,10 @@ export function kitEmailTemplate(look: EmailLook): string {
     `.kit-content a{color:${c.button}}`,
     `.kit-content h1,.kit-content h2,.kit-content h3{font-family:${heading};font-weight:${clamp(look.headingWeight, 100, 900)};color:${c.text};margin:0 0 12px}`,
     `.kit-content img{max-width:100%;height:auto}`,
-    `.kit-content .btn a,.kit-content a.btn{${buttonStyle}}`,
+    // Kit's editor marks a button with `email-button`, on the link itself or on a
+    // wrapper around it, and styles it inline: only `!important` wins over that.
+    `.kit-content a.email-button,.kit-content .email-button a{${important(buttonStyle)}}`,
+    `.kit-content table.email-button,.kit-content td.email-button,.kit-content div.email-button,.kit-content p.email-button{background:transparent !important;background-image:none !important;border:0 !important;padding:0 !important}`,
   ].join("");
 
   return `<!DOCTYPE html>
@@ -195,6 +198,14 @@ ${KIT_TAGS.content}
 </html>
 `;
 }
+
+/** The same declarations, each marked `!important`. */
+const important = (declarations: string) =>
+  declarations
+    .split(";")
+    .filter(Boolean)
+    .map((d) => `${d} !important`)
+    .join(";");
 
 function clamp(n: number, min: number, max: number): number {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : min;

@@ -41,6 +41,19 @@ describe("kitEmailTemplate", () => {
     assert.notEqual(other, kitEmailTemplate(look()));
   });
 
+  it("styles Kit's own button markup, on the link or a wrapper, over Kit's inline styles", () => {
+    const html = kitEmailTemplate(look());
+    const css = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
+    const rule = css.match(/\.kit-content a\.email-button,\.kit-content \.email-button a\{([^}]*)\}/);
+    assert.ok(rule, "a rule for <a class=\"email-button\"> and for a link inside a wrapper with that class");
+    assert.match(rule[1], /background-color:#2F5D3A !important/);
+    assert.match(rule[1], /color:#FFFFFF !important/);
+    assert.match(rule[1], /border-radius:999px !important/);
+    assert.ok(rule[1].split(";").every((d) => d.endsWith("!important")), "every declaration wins over Kit's inline style");
+    assert.match(css, /td\.email-button[^{]*\{background:transparent !important/);
+    assert.doesNotMatch(css, /\.btn\b/);
+  });
+
   it("escapes the site name and refuses values that could break out of a style", () => {
     const html = kitEmailTemplate(look({ siteName: '<b>"Hi"</b>', siteUrl: 'javascript:alert(1)', colours: { ...look().colours, text: 'red;" onload="x' } }));
     assert.match(html, /&lt;b&gt;&quot;Hi&quot;&lt;\/b&gt;/);

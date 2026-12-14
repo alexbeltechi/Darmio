@@ -53,11 +53,11 @@ export function emailLook(theme: DsThemeConfig, siteName: string, siteUrl: strin
   };
 }
 
-/** Stand-ins for what Kit fills in when it sends, so the preview reads as an email. */
+/** Stand-ins for what Kit fills in when it sends, so the preview reads as an email; the button is marked up as Kit's editor marks one. */
 const SAMPLE_CONTENT = `<h2>A first look at what's new</h2>
 <p>This is where your email goes. Kit puts what you write in its editor here, in your site's fonts and colours.</p>
 <p>Links look <a href="#">like this</a>, and a button like this:</p>
-<p class="btn"><a href="#">Read the post</a></p>
+<p><a class="email-button" href="#">Read the post</a></p>
 <p>Thanks for reading.</p>`;
 const SAMPLE_ADDRESS = "Your postal address, from your Kit account";
 

@@ -5,12 +5,15 @@ import { deleteMediaFiles } from "@/lib/cms/media";
 import { withoutId } from "@/lib/db/mongodb";
 import type { MediaItem } from "@/lib/cms/types";
 
-/** Rename a project (its site too) or change its brain: `{ name?, brain? }` (an empty brain removes it). */
+/**
+ * Rename a project (its site too), change its brain, or replace its plan:
+ * `{ name?, brain?, plan? }` (an empty brain removes it; a plan is sent whole).
+ */
 export async function PATCH(request: NextRequest, context: { params: Promise<{ slug: string }> }) {
   try {
     const { slug } = await context.params;
     const body = await request.json();
-    const project = await updateProject(slug, { name: body.name, brain: body.brain });
+    const project = await updateProject(slug, { name: body.name, brain: body.brain, plan: body.plan });
     return NextResponse.json({ data: toSummary(project) });
   } catch (error) {
     if (isDatabaseError(error)) return handleDatabaseError(error);

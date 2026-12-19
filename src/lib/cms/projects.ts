@@ -3,6 +3,7 @@
  * each with its own database. Pure: the names
  * and rules the middleware, the admin and the server share.
  */
+import type { ProjectPlan } from "@/lib/cms/planner";
 import { slugify } from "@/lib/slug";
 
 /** The admin's current project, remembered per browser. */
@@ -19,6 +20,8 @@ export type ProjectSummary = {
   name: string;
   /** A folder or link with what an agent should know first: who it's for, its voice, what's decided. */
   brain?: string;
+  /** Its status, priority, date and milestone, for Home (lib/cms/planner.ts). */
+  plan?: ProjectPlan;
   /** When anything in it last changed (ISO), for Home's cards. Only in the project list. */
   lastChange?: string;
 };

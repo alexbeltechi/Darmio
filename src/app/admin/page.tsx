@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowUpRight, ChevronDown, LayoutGrid, List, Loader2, MoreVertical, Pencil, Plus, Settings, Trash2 } from "lucide-react";
+import { ArrowUpRight, ChevronDown, LayoutGrid, List, Loader2, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2 } from "lucide-react";
 import {
   DsButton,
   DsDialog,
@@ -63,7 +63,7 @@ type Drag = { kind: "project"; slug: string } | { kind: "group"; id: string };
 
 function HomeProjects() {
   const { list, reload } = useProjects();
-  const { layout, change } = usePlanner();
+  const { layout, change, error: layoutError, retry: retryLayout } = usePlanner();
   const [filter, setFilter] = useState<PlannerFilter>({ status: null, priority: null });
   const [drag, setDrag] = useState<Drag | null>(null);
   const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null);
@@ -388,7 +388,12 @@ function HomeProjects() {
       {/* The projects, and beside them the panel about all of them, under the top bar. */}
       <div className="flex flex-1 gap-ds-20">
       <div className="flex min-w-0 flex-1 flex-col">
-        {list === null || layout === null ? (
+        {layoutError ? (
+          // Without the stored layout, nothing may save over it: say so and offer to read it again.
+          <DsEmptyState action={<DsButton iconLeft={RotateCcw} onClick={retryLayout}>Try again</DsButton>}>
+            Couldn&apos;t load how Home is laid out. {layoutError}
+          </DsEmptyState>
+        ) : list === null || layout === null ? (
           // Loading: the posts list's spinner, in the middle of the page like the empty states.
           <div className="flex flex-1 items-center justify-center">
             <Loader2 aria-label="Loading projects" className="size-6 animate-spin text-ds-fg-subtle" />

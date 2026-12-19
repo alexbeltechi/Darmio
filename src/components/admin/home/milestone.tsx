@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { createSaveQueue } from "@/lib/save-queue";
 import { Check, Minus, Pencil, Plus } from "lucide-react";
 import {
   cn,
@@ -64,10 +65,19 @@ export function MilestoneChip({
   className?: string;
 }) {
   const [editing, setEditing] = useState(false);
-  const text = milestoneText(plan);
+  // The count shown while saves are out: several quick steps each build on the
+  // last, and saves go one at a time, newest wins. Once they're all in, the
+  // saved plan shows again.
+  const [shown, setShown] = useState<number | null>(null);
+  const [queue] = useState(() => createSaveQueue<() => Promise<void>>((save) => save()));
   const target = plan?.target ?? 0;
-  const current = plan?.current ?? 0;
-  const step = (by: number) => onPlan({ ...plan, current: Math.min(target, Math.max(0, current + by)) });
+  const current = shown ?? plan?.current ?? 0;
+  const text = milestoneText(plan && { ...plan, current });
+  const save = (next: ProjectPlan) => {
+    setShown(next.current ?? null);
+    return queue.push(() => onPlan(next)).finally(() => setShown(null));
+  };
+  const step = (by: number) => void save({ ...plan, current: Math.min(target, Math.max(0, current + by)) });
 
   // Parabola's default button, as + Group and + Project are: the line, the sentence (cut short, whole in the tray) and the date.
   const chip = (
@@ -78,7 +88,7 @@ export function MilestoneChip({
       }}
       className={cn("relative z-10 max-w-full min-w-0 self-start", !text && "text-ds-fg-subtle", className)}
     >
-      <MilestoneLine plan={plan} />
+      <MilestoneLine plan={plan && { ...plan, current }} />
       <span className="min-w-0 truncate">{text || "Add a milestone"}</span>
       {plan?.date && <span className="shrink-0 text-ds-fg-subtle">{shortDay(plan.date)}</span>}
     </DsButton>
@@ -100,7 +110,7 @@ export function MilestoneChip({
                 <DsDropdownItem iconLeft={Minus} disabled={current <= 0} onSelect={(e) => (e.preventDefault(), step(-1))}>
                   Take one away
                 </DsDropdownItem>
-                <DsDropdownItem iconLeft={Check} disabled={current >= target} onSelect={() => onPlan({ ...plan, current: target })}>
+                <DsDropdownItem iconLeft={Check} disabled={current >= target} onSelect={() => save({ ...plan, current: target })}>
                   Mark reached
                 </DsDropdownItem>
                 <DsDropdownSeparator />
@@ -114,7 +124,7 @@ export function MilestoneChip({
       ) : (
         chip
       )}
-      {editing && <MilestoneDialog plan={plan} onClose={() => setEditing(false)} onSave={onPlan} />}
+      {editing && <MilestoneDialog plan={plan} onClose={() => setEditing(false)} onSave={save} />}
     </>
   );
 }

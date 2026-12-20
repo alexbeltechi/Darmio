@@ -5,6 +5,7 @@
  * Handles connection pooling and reuse in serverless environment
  */
 
+import type { ProjectPlan } from "@/lib/cms/planner";
 import { MongoClient, Db, type Document } from "mongodb";
 import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
@@ -76,7 +77,7 @@ export async function getHubDb(): Promise<Db> {
 }
 
 /** A project as the hub stores it; `dbName` is where its content lives. */
-export type ProjectRow = { id: string; slug: string; name: string; dbName: string; brain?: string; createdAt: string };
+export type ProjectRow = { id: string; slug: string; name: string; dbName: string; brain?: string; plan?: ProjectPlan; createdAt: string };
 
 // Short, because each server instance (and, in dev, each route) keeps its own copy:
 // a project added through one is seen by the others within seconds.
@@ -150,6 +151,8 @@ export const Collections = {
   WIREFRAMES: "wireframes",
   /** In the hub only. */
   PROJECTS: "projects",
+  /** In the hub only: how Home lays the projects out. */
+  PLANNER: "planner",
 } as const;
 
 /**

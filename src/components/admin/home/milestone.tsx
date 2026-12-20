@@ -61,7 +61,8 @@ export function MilestoneChip({
   className,
 }: {
   plan: ProjectPlan | undefined;
-  onPlan: (plan: ProjectPlan) => Promise<void>;
+  /** Only the parts that change; they land on the newest plan. */
+  onPlan: (patch: ProjectPlan) => Promise<void>;
   className?: string;
 }) {
   const [editing, setEditing] = useState(false);
@@ -77,7 +78,7 @@ export function MilestoneChip({
     setShown(next.current ?? null);
     return queue.push(() => onPlan(next)).finally(() => setShown(null));
   };
-  const step = (by: number) => void save({ ...plan, current: Math.min(target, Math.max(0, current + by)) });
+  const step = (by: number) => void save({ current: Math.min(target, Math.max(0, current + by)) });
 
   // Parabola's default button, as + Group and + Project are: the line, the sentence (cut short, whole in the tray) and the date.
   const chip = (
@@ -110,7 +111,7 @@ export function MilestoneChip({
                 <DsDropdownItem iconLeft={Minus} disabled={current <= 0} onSelect={(e) => (e.preventDefault(), step(-1))}>
                   Take one away
                 </DsDropdownItem>
-                <DsDropdownItem iconLeft={Check} disabled={current >= target} onSelect={() => save({ ...plan, current: target })}>
+                <DsDropdownItem iconLeft={Check} disabled={current >= target} onSelect={() => save({ current: target })}>
                   Mark reached
                 </DsDropdownItem>
                 <DsDropdownSeparator />
@@ -151,7 +152,6 @@ function MilestoneDialog({
     if (saving) return;
     setSaving(true);
     await onSave({
-      ...plan,
       milestone: draft.text.trim() || undefined,
       current: draft.target ? draft.current : undefined,
       target: draft.target || undefined,

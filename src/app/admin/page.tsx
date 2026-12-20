@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowUpRight, ChevronDown, LayoutGrid, List, Loader2, MoreVertical, Pencil, Plus, RotateCcw, Settings, Trash2 } from "lucide-react";
 import {
@@ -42,6 +42,7 @@ import {
   type PlannerGroup,
   type ProjectPlan,
 } from "@/lib/cms/planner";
+import { createPlanSaver } from "@/lib/plan-saver";
 import { PROJECT_NAME_MAX, type ProjectSummary } from "@/lib/cms/projects";
 import { cn, formatChangedAt } from "@/lib/utils";
 
@@ -66,6 +67,9 @@ function HomeProjects() {
   const { layout, change, error: layoutError, retry: retryLayout } = usePlanner();
   const [filter, setFilter] = useState<PlannerFilter>({ status: null, priority: null });
   const [drag, setDrag] = useState<Drag | null>(null);
+  // Plan changes go through one saver; it calls the newest `sendPlan`, which holds the newest `reload`.
+  const sendPlanRef = useRef<(slug: string, plan: ProjectPlan) => Promise<void>>(async () => {});
+  const [planSaver] = useState(() => createPlanSaver((slug, plan) => sendPlanRef.current(slug, plan)));
   const [naming, setNaming] = useState<{ id: string | null; name: string } | null>(null);
   const router = useRouter();
   const search = useSearchParams().get("q") ?? "";
@@ -159,7 +163,12 @@ function HomeProjects() {
     dsToast.success(`${group.name} removed`);
   }
 
-  async function savePlan(slug: string, plan: ProjectPlan) {
+  /** Change part of a project's plan; it lands on the newest plan, so quick changes don't overwrite each other. */
+  function changePlan(project: ProjectSummary, patch: ProjectPlan) {
+    return planSaver.change(project.slug, project.plan, patch);
+  }
+
+  async function sendPlan(slug: string, plan: ProjectPlan) {
     try {
       const { updatedAt, ...rest } = plan;
       const res = await fetch(`/api/admin/projects/${slug}`, {
@@ -174,6 +183,10 @@ function HomeProjects() {
       dsToast.error("Couldn't save that", { description: error instanceof Error ? error.message : undefined });
     }
   }
+
+  useEffect(() => {
+    sendPlanRef.current = sendPlan;
+  });
 
   async function saveName() {
     if (!renaming || !renaming.name.trim() || savingName) return;
@@ -269,8 +282,8 @@ function HomeProjects() {
   /** A project's status and priority, as icon buttons that open their choices. */
   const planButtons = (project: ProjectSummary) => (
     <div className="flex items-center">
-      <StatusButton value={project.plan?.status ?? "planned"} onChange={(status) => savePlan(project.slug, { ...project.plan, status })} />
-      <PriorityButton value={project.plan?.priority ?? "none"} onChange={(priority) => savePlan(project.slug, { ...project.plan, priority })} />
+      <StatusButton value={project.plan?.status ?? "planned"} onChange={(status) => changePlan(project, { status })} />
+      <PriorityButton value={project.plan?.priority ?? "none"} onChange={(priority) => changePlan(project, { priority })} />
     </div>
   );
 
@@ -298,7 +311,7 @@ function HomeProjects() {
         {project.slug === onSiteSlug && host && <p className="w-full truncate text-small text-ds-fg-subtle">{host}</p>}
       </div>
       <div className="flex min-w-0 flex-col gap-ds-16">
-        <MilestoneChip plan={project.plan} onPlan={(plan) => savePlan(project.slug, plan)} />
+        <MilestoneChip plan={project.plan} onPlan={(patch) => changePlan(project, patch)} />
         {/* Status and priority, the date it last changed, and the ⋮, which is pulled into the corner. */}
         <div className="-mb-2 -ml-1 flex min-w-0 items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-ds-4">

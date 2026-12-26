@@ -60,6 +60,20 @@ async function saveDoc(collection: string, slug: string, entry: Entry, visibilit
   );
 }
 
+/**
+ * Change only whether the site shows a post. Its content and unpublished edits
+ * aren't written, so this can't undo an autosave that lands at the same time.
+ */
+async function saveVisibility(collection: string, slug: string, visibility: PostVisibility, updatedAt: string) {
+  const db = await getDb();
+  await db.collection(Collections.ENTRIES).updateOne(
+    { collection, slug },
+    visibility === "private"
+      ? { $set: { siteVisibility: visibility, updatedAt } }
+      : { $set: { updatedAt }, $unset: { siteVisibility: "" } }
+  );
+}
+
 export async function listEntries(
   collection: string,
   options: {
@@ -252,6 +266,14 @@ export async function updateEntry(
     if (collection === "posts" && visibilityUpdate !== undefined) visibility = parsePostVisibility(visibilityUpdate);
   } catch (error) {
     return { error: (error as Error).message };
+  }
+  const changesMore = pendingUpdate !== undefined || Object.values(rawFields).some((value) => value !== undefined);
+  if (visibility && !changesMore) {
+    const updated: Entry = { ...existing, updatedAt: new Date().toISOString() };
+    if (visibility === "private") updated.siteVisibility = visibility;
+    else delete updated.siteVisibility;
+    await saveVisibility(collection, slug, visibility, updated.updatedAt);
+    return { entry: updated };
   }
   // A field left out must keep the entry's own value: spreading an explicit
   // `undefined` over it would be saved as null (autosave sends no status).

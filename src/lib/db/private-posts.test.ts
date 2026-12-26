@@ -22,6 +22,8 @@ const entries: Doc[] = [
   post("secret", { siteVisibility: "private" }),
 ];
 
+const writes: Doc[] = [];
+
 const matches = (doc: Doc, filter: Doc) =>
   Object.entries(filter).every(([key, want]) =>
     want && typeof want === "object" && "$ne" in want ? doc[key] !== (want as Doc).$ne : doc[key] === want
@@ -38,6 +40,8 @@ const collection = (name: string) => {
     find: (filter: Doc = {}) => cursor(docs().filter((d) => matches(d, filter))),
     findOne: async (filter: Doc) => docs().find((d) => matches(d, filter)) ?? null,
     countDocuments: async (filter: Doc) => docs().filter((d) => matches(d, filter)).length,
+    // Records the write without applying it, so the posts above stay as they are.
+    updateOne: async (_filter: Doc, update: Doc) => void writes.push(update),
   };
 };
 
@@ -75,5 +79,20 @@ describe("a private post", () => {
     const get = (slug: string) => GET(request, { params: Promise.resolve({ collection: "posts", slug }) });
     assert.equal((await get("secret")).status, 404);
     assert.equal((await get("open")).status, 200);
+  });
+});
+
+describe("changing only a post's visibility", () => {
+  it("writes nothing of the content or the unpublished edits", async () => {
+    const { updateEntry } = await import("./entries");
+    for (const siteVisibility of ["private", "public"]) {
+      writes.length = 0;
+      // As the API route calls it: every field named, the ones not sent undefined.
+      await updateEntry("posts", "open", { siteVisibility, data: undefined, pendingData: undefined, status: undefined, stage: false });
+      assert.equal(writes.length, 1);
+      const { $set, $unset = {} } = writes[0] as { $set: Doc; $unset?: Doc };
+      const touched = [...Object.keys($set), ...Object.keys($unset)].sort();
+      assert.deepEqual(touched, ["siteVisibility", "updatedAt"]);
+    }
   });
 });

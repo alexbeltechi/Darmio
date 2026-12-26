@@ -3,6 +3,7 @@
  *
  * Protects admin routes with NextAuth session check.
  * Unauthenticated users are redirected to login.
+ * Also runs on public routes, to drop a project header a visitor sends.
  */
 
 import { NextResponse } from "next/server";
@@ -48,6 +49,16 @@ function forward(request: NextRequest, actor: "agent" | "user", userId?: string)
   return NextResponse.next({ request: { headers } });
 }
 
+/**
+ * Pass on a request that needs no sign-in. Only an agent may name a project in
+ * the header: from anyone else it would read another project's content.
+ */
+function forwardPublic(request: NextRequest) {
+  const headers = new Headers(request.headers);
+  if (!hasValidAgentToken(request)) headers.delete(PROJECT_HEADER);
+  return NextResponse.next({ request: { headers } });
+}
+
 /** The project the switcher picked (its cookie), for the request's header; none means the first. */
 function withPickedProject(request: NextRequest, headers: Headers) {
   headers.delete(PROJECT_HEADER);
@@ -66,14 +77,18 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next({ request: { headers } });
   }
 
+  // Any casing counts as the admin, so no spelling of it skips the check.
+  const path = pathname.toLowerCase();
+  const isAdmin = path === "/admin" || path.startsWith("/admin/") || path.startsWith("/api/admin/");
+
   // Always allow these routes without authentication
   if (
+    !isAdmin ||
     pathname === "/admin/login" ||
     pathname === "/admin/setup" ||
-    pathname === "/admin/reset" ||
-    pathname.startsWith("/api/auth")
+    pathname === "/admin/reset"
   ) {
-    return NextResponse.next();
+    return forwardPublic(request);
   }
 
   if (pathname.startsWith("/api/admin/") && hasValidAgentToken(request)) {
@@ -97,7 +112,7 @@ export async function middleware(request: NextRequest) {
   return forward(request, "user", typeof token.id === "string" ? token.id : token.sub);
 }
 
-// Admin routes and their API, and /parabola (for the picked project)
+// Every route that can read a project; only Next's own files are left out.
 export const config = {
-  matcher: ["/admin/:path*", "/api/admin/:path*", "/parabola", "/parabola/:path*"],
+  matcher: ["/((?!_next/static|_next/image).*)"],
 };

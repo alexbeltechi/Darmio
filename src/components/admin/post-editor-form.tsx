@@ -56,6 +56,8 @@ import type { Block, Entry, MediaItem } from "@/lib/cms/types";
 import { PLATFORMS, type Crosspost, type Syndication } from "@/lib/integrations/types";
 import { thumbnailUrl } from "@/lib/cms/media-url";
 import { usePostDelete } from "@/components/admin/posts/post-delete-dialog";
+import { PostVisibilityField } from "@/components/admin/posts/post-visibility-field";
+import type { PostVisibility } from "@/lib/cms/post-visibility";
 
 /** Every new post starts with an empty gallery and an empty text block. */
 function starterBlocks(mediaIds: string[] = []): Block[] {
@@ -87,6 +89,8 @@ export function PostEditorForm({
   const [loading, setLoading] = useState(isEditMode);
   const [saving, setSaving] = useState(false);
   const [entry, setEntry] = useState<Entry | null>(null);
+  // On a saved post a change goes live at once; a new post sends it with its first save.
+  const [siteVisibility, setSiteVisibility] = useState<PostVisibility>("public");
 
   const [title, setTitle] = useState("");
   const [previewImageId, setPreviewImageId] = useState<string | null>(null);
@@ -273,6 +277,7 @@ export function PostEditorForm({
         const data = await res.json();
         const entry = data.data as Entry;
         setEntry(entry);
+        setSiteVisibility(entry.siteVisibility ?? "public");
 
         // The editor works on the post as last saved: its unpublished
         // changes over the live version.
@@ -523,6 +528,26 @@ export function PostEditorForm({
     });
   };
 
+  const changeSiteVisibility = async (next: PostVisibility) => {
+    const previous = siteVisibility;
+    setSiteVisibility(next);
+    const effectiveSlug = currentSlug || slug;
+    if (!effectiveSlug) return;
+    try {
+      const res = await fetch(`/api/admin/collections/posts/entries/${effectiveSlug}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ siteVisibility: next }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to save");
+      announceSaved();
+      dsToast("Visibility saved");
+    } catch (error) {
+      setSiteVisibility(previous);
+      dsToast("Couldn't change the visibility", { description: error instanceof Error ? error.message : undefined });
+    }
+  };
+
   const toggleBlockSelection = (id: string, checked: boolean) => {
     setSelectedBlocks((prev) => {
       const next = new Set(prev);
@@ -571,7 +596,7 @@ export function PostEditorForm({
         method: effectiveSlug ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         // New posts start as drafts; existing ones are staged (see above).
-        body: JSON.stringify(effectiveSlug ? { stage: true, data } : { status: "draft", data }),
+        body: JSON.stringify(effectiveSlug ? { stage: true, data } : { status: "draft", data, siteVisibility }),
       });
 
       if (!res.ok) {
@@ -1014,6 +1039,9 @@ export function PostEditorForm({
             />
           </DsField>
 
+          {/* Held during a new post's first save, which would otherwise miss a change. */}
+          <PostVisibilityField value={siteVisibility} disabled={saving && !(currentSlug || slug)} onChange={changeSiteVisibility} />
+
           <DsField label="Tags">
             <DsInput
               value={tags}
@@ -1042,15 +1070,18 @@ export function PostEditorForm({
             onUrlChange={setSourceUrl}
           />
 
-          <CrosspostFields
-            value={crosspost}
-            syndication={syndication}
-            connections={connections}
-            isPublished={entry?.status === "published"}
-            retrying={retryingSyndication}
-            onChange={setCrosspost}
-            onRetry={retrySyndication}
-          />
+          {/* A private post isn't announced elsewhere. */}
+          {siteVisibility === "public" && (
+            <CrosspostFields
+              value={crosspost}
+              syndication={syndication}
+              connections={connections}
+              isPublished={entry?.status === "published"}
+              retrying={retryingSyndication}
+              onChange={setCrosspost}
+              onRetry={retrySyndication}
+            />
+          )}
         </div>
 
         <DsDivider className="mx-5 w-auto" />

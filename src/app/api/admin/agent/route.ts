@@ -46,6 +46,7 @@ Base: /api/admin. Auth: \`Authorization: Bearer $CMS_AGENT_TOKEN\`.
 - DELETE /collections/posts/entries/{slug}               Delete a post; its media stays unless listed in {"deleteMedia":[ids]}.
        ?dryRun=1 first: "media" is what only this post uses, "keptMedia" what others also use (never deleted).
        Show the owner that list and ask; send deleteMedia only with ids they said yes to.
+- PATCH /collections/posts/entries/{slug} {"siteVisibility":"public"|"private"}   "private" keeps a published post off the public site and content API, live at once. Also accepted when creating. Absent on an entry means public. Change it only when the owner says so. (The older "visibility" field says nothing.)
 - GET  /activity?limit=50                               Recent changes
 
 ## Pages

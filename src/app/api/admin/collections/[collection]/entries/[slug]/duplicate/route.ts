@@ -35,6 +35,7 @@ export async function POST(
       title: newTitle,
       slug: slugify(newTitle),
       status: "draft", // Always create as draft
+      siteVisibility: original.siteVisibility,
       data: {
         ...working,
         title: newTitle,

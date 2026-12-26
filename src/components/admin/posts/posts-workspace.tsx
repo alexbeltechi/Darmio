@@ -149,6 +149,7 @@ function PostPills({ entry }: { entry: Entry }) {
       {entry.status === "draft" && <DsPill variant="dark">Draft</DsPill>}
       {entry.status === "published" && entry.pendingData && <DsPill variant="light">Changes</DsPill>}
       {entry.status === "archived" && <DsPill variant="light">Archived</DsPill>}
+      {entry.siteVisibility === "private" && <DsPill variant="light">Private</DsPill>}
     </>
   );
 }

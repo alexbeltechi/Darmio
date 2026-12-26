@@ -5,6 +5,7 @@
  */
 
 import { getDb, Collections, withoutId } from "@/lib/db/mongodb";
+import { parsePostVisibility, type PostVisibility } from "@/lib/cms/post-visibility";
 import type { ContentSource, Entry, EntryStatus } from "@/lib/cms/types";
 import { getCollection, validateEntryData } from "@/lib/cms/schema";
 import { withSchemaVersion } from "@/lib/cms/schema-version";
@@ -23,16 +24,39 @@ export function withoutPending<T extends Entry>(entry: T): T {
   return rest;
 }
 
+/** What the public site's queries add, so a private post is never read. */
+const NOT_PRIVATE = { $ne: "private" };
+
+/**
+ * An entry as a visitor may read it in JSON: only what the site itself shows.
+ * Where it came from (`source`), the maker's notes (`metadata`), migration
+ * references (`external`), old slugs and unpublished edits stay out.
+ */
+export function publicEntry<T extends Entry>(entry: T): Omit<T, "source" | "metadata" | "external" | "previousSlugs" | "pendingData"> {
+  const rest = { ...withoutPending(entry) } as Record<string, unknown>;
+  for (const key of ["source", "metadata", "external", "previousSlugs"]) delete rest[key];
+  return rest as Omit<T, "source" | "metadata" | "external" | "previousSlugs" | "pendingData">;
+}
+
 /**
  * Write an entry back, dropping `pendingData` from the document when it's
  * gone. Its `schemaVersion` stays as stored: an edit doesn't migrate it.
+ *
+ * `siteVisibility` is written only when this edit sets it: an autosave that
+ * read the post just before it was made private must not make it public again.
  */
-async function saveDoc(collection: string, slug: string, entry: Entry) {
+async function saveDoc(collection: string, slug: string, entry: Entry, visibility?: PostVisibility) {
   const db = await getDb();
-  const { pendingData, schemaVersion, ...rest } = entry;
+  const { pendingData, schemaVersion, siteVisibility, ...rest } = entry;
+  const unset: Record<string, ""> = {};
+  if (!pendingData) unset.pendingData = "";
+  if (visibility === "public") unset.siteVisibility = "";
   await db.collection(Collections.ENTRIES).updateOne(
     { collection, slug },
-    pendingData ? { $set: { ...rest, pendingData } } : { $set: rest, $unset: { pendingData: "" } }
+    {
+      $set: { ...rest, ...(pendingData ? { pendingData } : {}), ...(visibility === "private" ? { siteVisibility: visibility } : {}) },
+      ...(Object.keys(unset).length ? { $unset: unset } : {}),
+    }
   );
 }
 
@@ -44,6 +68,8 @@ export async function listEntries(
     offset?: number;
     sortField?: string;
     sortDirection?: "asc" | "desc";
+    /** For the public site: leave out private posts. */
+    onSite?: boolean;
   } = {}
 ): Promise<{ entries: Entry[]; total: number }> {
   const db = await getDb();
@@ -53,6 +79,7 @@ export async function listEntries(
   if (options.status) {
     filter.status = options.status;
   }
+  if (options.onSite) filter.siteVisibility = NOT_PRIVATE;
 
   const total = await entriesCollection.countDocuments(filter);
 
@@ -118,6 +145,8 @@ export async function createEntry(
     publishedAt?: string | null;
     metadata?: Record<string, unknown>;
     source?: ContentSource;
+    /** Posts only: "private" keeps it off the public site. */
+    siteVisibility?: unknown;
   }
 ): Promise<{ entry?: Entry; error?: string }> {
   const db = await getDb();
@@ -133,6 +162,13 @@ export async function createEntry(
   const validation = validateEntryData(schema, data.data, status);
   if (!validation.valid) {
     return { error: validation.errors.join(", ") };
+  }
+
+  let siteVisibility: PostVisibility | undefined;
+  try {
+    if (collection === "posts" && data.siteVisibility !== undefined) siteVisibility = parsePostVisibility(data.siteVisibility);
+  } catch (error) {
+    return { error: (error as Error).message };
   }
 
   const titleField = schema.admin.titleField;
@@ -152,6 +188,7 @@ export async function createEntry(
     slug,
     status: data.status || "draft",
     visibility: "public",
+    ...(siteVisibility === "private" ? { siteVisibility } : {}),
     createdAt: now,
     updatedAt: now,
     // An explicit publishedAt lets archive imports sort by their real date
@@ -183,6 +220,8 @@ export async function updateEntry(
     publishedAt?: string | null;
     metadata?: Record<string, unknown>;
     source?: ContentSource;
+    /** Posts only: "private" keeps it off the public site. Live at once, never staged. */
+    siteVisibility?: unknown;
     /**
      * Save `data` as the editor's working copy rather than the live one. On a
      * published entry it goes to `pendingData` and the site doesn't change
@@ -207,7 +246,13 @@ export async function updateEntry(
     return { error: `Collection "${collection}" not found` };
   }
 
-  const { stage, pendingData: pendingUpdate, ...rawFields } = updates;
+  const { stage, pendingData: pendingUpdate, siteVisibility: visibilityUpdate, ...rawFields } = updates;
+  let visibility: PostVisibility | undefined;
+  try {
+    if (collection === "posts" && visibilityUpdate !== undefined) visibility = parsePostVisibility(visibilityUpdate);
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
   // A field left out must keep the entry's own value: spreading an explicit
   // `undefined` over it would be saved as null (autosave sends no status).
   const fields = Object.fromEntries(Object.entries(rawFields).filter(([, value]) => value !== undefined)) as typeof rawFields;
@@ -273,8 +318,10 @@ export async function updateEntry(
           ? now
           : existing.publishedAt,
   } as Entry;
+  if (visibility === "private") updated.siteVisibility = visibility;
+  else if (visibility === "public") delete updated.siteVisibility;
 
-  await saveDoc(collection, slug, updated);
+  await saveDoc(collection, slug, updated, visibility);
   return { entry: updated };
 }
 
@@ -318,7 +365,7 @@ export async function deleteEntry(
 }
 
 /**
- * Get all published entries (for public site)
+ * Get all published entries (for public site): never a private post.
  */
 export async function getPublishedEntries(
   collection?: string
@@ -326,7 +373,7 @@ export async function getPublishedEntries(
   const db = await getDb();
   const entriesCollection = db.collection(Collections.ENTRIES);
 
-  const filter: Record<string, unknown> = { status: "published" };
+  const filter: Record<string, unknown> = { status: "published", siteVisibility: NOT_PRIVATE };
   if (collection) {
     filter.collection = collection;
   }
@@ -341,3 +388,9 @@ export async function getPublishedEntries(
   });
 }
 
+/** One entry as the public site may read it: published and not private, without unpublished edits. */
+export async function getSiteEntry(collection: string, slug: string): Promise<Entry | null> {
+  const entry = await getEntry(collection, slug);
+  if (!entry || entry.status !== "published" || entry.siteVisibility === "private") return null;
+  return withoutPending(entry);
+}

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { listEntries, withoutPending } from "@/lib/db/entries";
+import { listEntries, publicEntry } from "@/lib/db/entries";
 import { getCollection } from "@/lib/cms/schema";
 
 export async function GET(
@@ -23,6 +23,7 @@ export async function GET(
   // Only return published entries for public API
   const { entries, total } = await listEntries(collection, {
     status: "published",
+    onSite: true,
     limit,
     offset,
     sortField: schema.admin.defaultSort.field,
@@ -30,15 +31,9 @@ export async function GET(
   });
 
   return NextResponse.json({
-    data: entries.map(withoutPending),
+    data: entries.map(publicEntry),
     total,
     limit,
     offset,
   });
 }
-
-
-
-
-
-

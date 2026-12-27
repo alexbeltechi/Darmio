@@ -59,10 +59,14 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // /parabola is open to anyone, but makes the themes of the project the
-  // admin has picked, so what it publishes is what it shows.
+  // admin has picked, so what it publishes is what it shows. The cookie only
+  // counts from someone signed in (or an agent): a visitor gets the first.
   if (pathname === "/parabola" || pathname.startsWith("/parabola/")) {
     const headers = new Headers(request.headers);
-    withPickedProject(request, headers);
+    const trusted =
+      hasValidAgentToken(request) || (await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET }));
+    if (trusted) withPickedProject(request, headers);
+    else headers.delete(PROJECT_HEADER);
     return NextResponse.next({ request: { headers } });
   }
 
